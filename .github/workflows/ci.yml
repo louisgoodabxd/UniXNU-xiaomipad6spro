@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_4k:
+        description: Build and upload the 4 KiB selector/signing artifacts
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   verify:
@@ -52,3 +59,36 @@ jobs:
           assert len(recovered) > 0 and ver["uefi_size"] == 8192
           print("Verified compiled AArch64 selector.bin:", len(sel), "B, info:", info)
           EOF
+
+  build-4k:
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_4k)
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install AArch64 cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Resolve 4 KiB device profile
+        run: |
+          ./sheng-build config validate
+          ./sheng-build config resolve
+          test "$(python3 -c 'import tomllib; print(tomllib.load(open("configs/device.example.toml", "rb"))["storage"]["lba_bytes"])')" = 4096
+
+      - name: Build selector and verify 4 KiB Mach-O signer
+        run: |
+          make -C firmware/selector
+          python3 -m unittest tests.test_sign_macho_4k -v
+          test -s firmware/selector/build/selector.bin
+
+      - name: Upload 4 KiB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-4k-selector-and-signer
+          path: |
+            firmware/selector/build/selector.bin
+            tooling/linux/sign_macho_4k.py
