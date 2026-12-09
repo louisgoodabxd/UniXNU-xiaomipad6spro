@@ -38,7 +38,7 @@ Replacing proprietary Qualcomm `UfsDxe` binaries keeps the repository 100% redis
 
 ## 4. Unified Boot Menu & OS Switch Actions
 
-- **Right-side tags**: `Ui.c` / `UiOcLike.c` render consistent `action` / `ACTION` tags (`bootmenu.tag_style = "action"`).
-- **Selecting `HyperOS`**: `ShengBootFlagAction(PIANO_REQ_ONCE_ANDROID)` writes `0xA1` to SPMI SDAM `0x7149` with read-back check and performs `EfiResetCold`; the pre-UEFI selector consumes `0xA1 -> 0x00` and boots HyperOS once while returning default cold boot to the menu on the following reboot.
-- **Selecting `Fastboot`**: `ShengFastbootAction()` writes bootloader reason to `0x7148` and resets directly into Fastboot.
+- **Right-side tags**: `Ui.c` / `UiOcLike.c` follow `bootmenu.tag_style`; the triboot CI build sets `"type"` so each row shows its real kind (`linux` / `xnu` / `action`) instead of a constant `action` label. The selected-row accent is darkened to the badge-on blue so the white title stays readable.
+- **Selecting `HyperOS` (the menu default)**: `ShengBootFlagAction()` applies `PIANO_REQ_DEFAULT_ANDROID` + `PIANO_REQ_ONCE_ANDROID` (`0xA5` from the `0x00` baseline) to SPMI SDAM `0x7149` with read-back check and performs `EfiResetCold`; the pre-UEFI selector consumes the ONCE bit (`0xA5 -> 0xA4`) and boots HyperOS, leaving HyperOS as the persistent cold-boot default. Hold Vol+ at power-on to flip into the UEFI menu for macOS/Debian. A failed or mismatched write returns an error and stays in the menu instead of resetting.
+- **Selecting `Fastboot`**: `ShengFastbootAction()` writes the bootloader reason to `0x7148` (read-back verified) and resets directly into Fastboot.
 - **Selecting `Power off`**: issues PMIC shutdown (see [`POST-INSTALL.md`](POST-INSTALL.md) regarding connected USB-C VBUS auto-wake).
