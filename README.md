@@ -106,11 +106,11 @@ See [`docs/STATUS.md`](docs/STATUS.md) for measurements, boot arguments, and ver
 |---|---|---|
 | **3-OS Persistent Cold Boot (`boot_a`)** | ✅ Verified (Installed) | `sheng-selector` + `ShengUfsBlockIoDxe` + `unixnu.toml` (`macOS 27.3` / `Debian Linux` / `HyperOS`) |
 | **UEFI Boot Menu & Magnetic Cover** | ✅ Verified (Installed) | `ShengCoverKeyboardDxe` (WN8030 I2C9), unified `action` tags, custom BMP logo/splash, Vol-Up/Down overrides |
-| **Display & Adreno 740 GPU** | ✅ Verified (Installed) | 3048x2032 120 Hz BGRA (`dpu-scanout=2`), Mesa Turnip + `NativeAdrenoMetal` v11 (`XR10`, browser QoS, 192 MiB cap) |
-| **UFS Storage (`SHNGROOT` v2 + Data)** | ✅ Verified (Installed) | Persistent APFS Data + Read-Only Verified Root on dedicated `macos` partition (`Storage.appex` patched) |
-| **Audio & H.264/HEVC/VP9 Decode** | ✅ Verified (Installed) | ADSP 4-speaker HAL (`60 ms` lead) + Qualcomm Iris VPU hardware decode |
-| **Wi-Fi (WCN7850) & Bluetooth** | ✅ Verified (Installed) | Mainline `ath12k` Wi-Fi (`en0` FNV-1a MAC) + QCA BT UART14 (`hci`); no `rapportd` local-network spam |
-| **Keyboard Cover + Touchpad (macOS)** | ✅ Verified (Installed) | WN8030 I2C9 + Lid Hall gate (`07-lid-hall-gate`) + clean UEFI->macOS handoff (`stage=7`) |
+| **Display & Adreno 740 GPU** | ✅ Verified (Installed) | DPU 9.0 4-layer scanout, UBWC 4.0, HW VSync (`dpu-vblank=1`), USB-C DP Alt Mode (`dp=3`), `NativeMetal @ 46e522aa` (direct `AIR -> NIR -> ir3 -> PM4`; legacy `AdrenoMetal` archived) |
+| **UFS Storage (`SHNGROOT` v2 + Data)** | ✅ Verified (Installed) | Persistent APFS Data + Read-Only Verified Root on dedicated `macos` partition (`01-board-storage-appex.patch`) |
+| **Audio & H.264/HEVC/VP9/AV1 Decode** | ✅ Verified (Installed) | Upstream `UniXNU-sheng @ 989cd27e` 8-speaker Dolby/CS35L43 ADSP HAL + `drivers/QcomIris` HW decode |
+| **Wi-Fi (WCN7850) & Bluetooth** | ✅ Verified (Installed) | Mainline `ath12k` Wi-Fi (`en0` FNV-1a MAC) + AWDL / AirDrop (Everyone only) + QCA BT UART14 (`hci`) |
+| **Keyboard Cover + Touchpad (macOS)** | ✅ Verified (Installed) | WN8030 I2C9 + native Apple Multitouch trackpad (`MTCompactV7` `0x31`) + optional `patches/optional/lid-cover-gate/` |
 | **Hardware Power Off (UEFI/macOS)** | ✅ Verified (Unplugged) | Clean PMIC shutdown with USB-C unplugged (hardware VBUS auto-wake occurs if USB-C power stays connected) |
 | **Apple Continuity ("Apple 全家桶")** | 🟡 Partial / In Progress | `vmm-hide`, `campo`, `wifip2pd` sandbox grant & AWDL TX probe ready; see [APPLE-CONTINUITY-TODO.md](docs/APPLE-CONTINUITY-TODO.md) |
 | **Camera / Iris Encode / Sleep / 8G&16G** | 🟡 Experimental / Opt-In | MMCX/GDSC/CCI probe (`sheng-camera`), E1 encode, `8/16G` RAM profiles; see [TODO.md](docs/TODO.md) |
@@ -139,11 +139,10 @@ We document every remaining subsystem openly and technically — no hand-waving:
 │   ├── drivers/            # Open-source ShengUfsBlockIoDxe & ShengCoverKeyboardDxe (+ C99 ASan/UBSan tests)
 │   └── selector/           # Pre-UEFI bare-metal AArch64 selector (PIANO-UEFI-SEL1 + bootflag.h + C99 tests)
 ├── patches/
-│   ├── board/              # Clean, non-overlapping patches 01..08 over pinned UniXNU-sheng
+│   ├── board/              # Clean rebased patches 01..04 over pinned UniXNU-sheng (989cd27e)
 │   ├── xnu/                # XNU kernel patch (sheng-deny-exec)
-│   ├── adreno-mesa/        # Mesa Turnip browser BO cache & 500ms reclaim
-│   ├── adreno-metal/       # NativeAdrenoMetal XR10, V11 function constants & WebKit GPU QoS
-│   └── optional/           # Opt-in WCN7850 AWDL TX micro-probe & SM8550 Camera Stage-1 scaffolding
+│   ├── optional/           # Opt-in lid-cover-gate & NativeMetal AIR cache fsync gate (+ archived awdl-probe/camera)
+│   └── legacy/             # Archived deprecated metal2vulkan/Turnip patches (`--gpu-backend m2v`)
 ├── tooling/
 │   ├── adt/                # Pure-Python Apple Device Tree binary codec & FNV-1a MAC matcher
 │   ├── config/             # Compile-time profile resolver, boot-arg (<1000B) & GPT bounds validator
@@ -181,4 +180,4 @@ See [`NOTICE.md`](NOTICE.md) for the complete license & provenance table.
 
 ## License
 
-All original tooling, firmware drivers, selector sources, and documentation in this repository are licensed under **`BSD-2-Clause-Patent`** ([`LICENSE`](LICENSE)). Third-party patches (`patches/adreno-mesa/`, etc.) retain their upstream licenses when applied to external checkouts. Zero Apple binaries, zero vendor firmware, and zero personal device data are included.
+All original tooling, firmware drivers, selector sources, and documentation in this repository are licensed under **`BSD-2-Clause-Patent`** ([`LICENSE`](LICENSE)). Third-party patches (`patches/legacy/adreno-mesa/`, etc.) retain their upstream licenses when applied to external checkouts. Zero Apple binaries, zero vendor firmware, and zero personal device data are included.

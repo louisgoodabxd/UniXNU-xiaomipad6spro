@@ -1,0 +1,96 @@
+diff --git a/package/KeyboardProbe.cpp b/package/KeyboardProbe.cpp
+index 3c30f41..ee1c06a 100644
+--- a/package/KeyboardProbe.cpp
++++ b/package/KeyboardProbe.cpp
+@@ -570,6 +570,9 @@ void endRound(const char *why) {
+         IOLog("sheng keyboard: cover authentication round ended by the %s (gen %u, stage %u)\n", why, gen, roundStage);
+ }
+ 
++void publishLid(bool closed, bool changed);
++void readHall();
++
+ void attachCover() {
+     Keyboard *kb = gKb;
+     const uint64_t now = nowMs();
+@@ -586,6 +589,7 @@ void attachCover() {
+     kb->service.keepalive = now;
+     if (sheng_battery_keyboard_attached) sheng_battery_keyboard_attached(1);
+     native_keyboard_stats[8] = (native_keyboard_stats[8] & ~0xff) + 0x100 + 1;
++    readHall();
+ }
+ 
+ void detachCover() {
+@@ -600,6 +604,10 @@ void detachCover() {
+     if (sheng_battery_keyboard_attached) sheng_battery_keyboard_attached(0);
+     // Keep kb->hid persistent across cover detach/re-attach so WindowServer/systemsettingsagent never churns.
+     native_keyboard_stats[8] = native_keyboard_stats[8] & ~0xff;
++    const bool wasLid = kb->lid;
++    kb->lid = false;
++    native_keyboard_stats[9] = (native_keyboard_stats[9] & ~3) | (kb->tablet ? 2 : 0);
++    publishLid(false, wasLid);
+ }
+ 
+ // Fallback power cycle when the cover keeps requesting authentication without reaching Done (before its 7-request lockout).
+@@ -681,7 +689,7 @@ void publishLid(bool closed, bool changed) {
+ void readHall() {
+     Keyboard *kb = gKb;
+     const bool wasLid = kb->lid;
+-    kb->lid = !level(PinLid);
++    kb->lid = lid_clamshell_effective(!level(PinLid), kb->link.attached);
+     kb->tablet = !level(PinTablet);
+     native_keyboard_stats[9] = (native_keyboard_stats[9] & ~3) | (kb->lid ? 1 : 0) | (kb->tablet ? 2 : 0);
+     publishLid(kb->lid, kb->lid != wasLid);
+@@ -1176,7 +1184,7 @@ void keyboardThread(void *, wait_result_t) {
+     stage(4);
+     if (!setupInterrupts()) { IOLog("sheng keyboard: init failed at stage %d (detail %d)\n", native_keyboard_stats[0], native_keyboard_stats[1]); return; }
+     // The hall state before the cover can attach.
+-    kb->lid = !level(PinLid);
++    kb->lid = lid_clamshell_effective(!level(PinLid), kb->link.attached);
+     kb->tablet = !level(PinTablet);
+     kb->inputEnabled = !kb->lid && !kb->tablet;
+     native_keyboard_stats[9] = (kb->lid ? 1 : 0) | (kb->tablet ? 2 : 0);
+diff --git a/package/LidClamshell.h b/package/LidClamshell.h
+index f8f91a6..bff23b8 100644
+--- a/package/LidClamshell.h
++++ b/package/LidClamshell.h
+@@ -16,6 +16,13 @@ enum lid_clamshell_message {LidClamshellNone, LidClamshellClosed, LidClamshellOp
+ struct lid_clamshell {int8_t told;};   // what the power manager was last told: -1 nothing, 0 open, 1 closed
+ #define LID_CLAMSHELL_INIT {-1}
+ 
++// Opt-in gate: require magnetic keyboard cover attachment before reporting lid-closed,
++// so stray magnets or bare-tablet handling never blank the panel.
++static inline bool lid_clamshell_effective(bool hall_closed, bool cover_attached)
++{
++    return cover_attached && hall_closed;
++}
++
+ // The message for the lid as read now, if any.
+ static inline enum lid_clamshell_message lid_clamshell_step(struct lid_clamshell *s, bool closed)
+ {
+diff --git a/package/tests/lid_clamshell_host.c b/package/tests/lid_clamshell_host.c
+index e276a27..60c2b5e 100644
+--- a/package/tests/lid_clamshell_host.c
++++ b/package/tests/lid_clamshell_host.c
+@@ -192,6 +192,14 @@ static void backlight_generation_wake_policy(void)
+     CHECK(!lid_backlight_select_cycle_mode(false, false, 3u));
+ }
+ 
++static void hall_closed_requires_attached_cover(void)
++{
++    CHECK(!lid_clamshell_effective(false, false));
++    CHECK(!lid_clamshell_effective(true, false));
++    CHECK(!lid_clamshell_effective(false, true));
++    CHECK(lid_clamshell_effective(true, true));
++}
++
+ int main(void)
+ {
+     open_at_start_is_not_told();
+@@ -209,6 +217,7 @@ int main(void)
+     without_frame_counts();
+     clamshell_wake_policy_gating();
+     backlight_generation_wake_policy();
++    hall_closed_requires_attached_cover();
+     printf("checks %u\n", checks);
+     return 0;
+ }

@@ -101,6 +101,7 @@ def build_gpu_and_audio(
     macos_sdk: Path,
     base_gpuaddon: Path | None = None,
     base_trustcache: Path | None = None,
+    gpu_backend: str = "native",
     dry_run: bool = False,
 ) -> dict[str, Path | str]:
     workdir = Path(workdir)
@@ -112,9 +113,20 @@ def build_gpu_and_audio(
     if dry_run:
         return {
             "status": "dry-run",
+            "gpu_backend": gpu_backend,
             "meson_cross": render_meson_cross_file(darwin_cc=darwin_cc, darwin_cxx=darwin_cxx, llvm_bin=llvm_bin, macos_sdk=macos_sdk),
             "out_dir": str(out_dir),
         }
+
+    if gpu_backend == "native":
+        native_script = unixnu_core / "scripts/build-native-metal-plugin.py"
+        if not native_script.is_file():
+            raise RepoError(f"Mainline NativeMetal builder missing at {native_script}; update UniXNU core pin or pass --gpu-backend m2v")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_bundle = out_dir / "NativeAdrenoMetal.bundle"
+        env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="27.0", UNIXNU_MACOS_SDKROOT=str(macos_sdk), UNIXNU_PAGE_SIZE="4096")
+        subprocess.run([sys.executable, str(native_script), "--target", "macos27", "--pagesize", "4096", "--out", str(out_bundle)], cwd=unixnu_core, env=env, check=True)
+        return {"status": "ok", "gpu_backend": "native", "out_dir": out_dir, "bundle": out_bundle}
 
     out_dir.mkdir(parents=True, exist_ok=True)
     cross_file = workdir / "mesa-macos27.cross"
@@ -253,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--macos-sdk", type=Path, required=True)
     ap.add_argument("--base-gpuaddon", type=Path, default=None)
     ap.add_argument("--base-trustcache", type=Path, default=None)
+    ap.add_argument("--gpu-backend", choices=["native", "m2v"], default="native", help="GPU backend: mainline NativeMetal or deprecated metal2vulkan")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     res = build_gpu_and_audio(
@@ -262,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         macos_sdk=args.macos_sdk,
         base_gpuaddon=args.base_gpuaddon,
         base_trustcache=args.base_trustcache,
+        gpu_backend=args.gpu_backend,
         dry_run=args.dry_run,
     )
     print(res)

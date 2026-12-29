@@ -54,12 +54,9 @@ What `tooling/linux/setup_toolchain.sh` enforces:
 
 Then pure-Python `udif.py` + `lzfse` materialize the raw `OS`, `SystemOS`, and `App` partitions, compute RSA-3072 `.vroot` hash trees, and assemble `userdata-root.img` (`SHNGROOT` v2 header + SHA-256 verified).
 
-### 3.3 Userspace GPU & Audio (`NGPUADD2` + `trustcache`)
+### 3.3 Userspace GPU & Audio (`NativeMetal` mainline; legacy `m2v` archived)
 
-`tooling/linux/build_gpu_addon.py` cross-compiles:
-- Mesa Turnip (`libvulkan_freedreno.dylib`, patched via `patches/adreno-mesa/`)
-- Rust `metal2vulkan` static archive (`arm64e-apple-darwin`), PAC symbol rename, `RustPacBoundary.c`, `NativeAdrenoMetal.bundle` (patched via `patches/adreno-metal/`) + `rust-pac-rewrite.py`
-- `ShengAudio.driver` HAL plugin (`hal/ShengAudioPlugIn.c`)
+`tooling/linux/build_gpu_addon.py` defaults to `--gpu-backend native`, delegating directly to `UniXNU/scripts/build-native-metal-plugin.py` (`UniXNU/NativeMetal @ 46e522aa`, direct `AIR -> NIR -> ir3 -> PM4`, `--pagesize 4096`). For historical fallback (`--gpu-backend m2v`), it also retains the legacy Mesa Turnip / `metal2vulkan` pipeline using archived `patches/legacy/adreno-mesa/` and `patches/legacy/adreno-metal/`.
 
 Every binary is ad-hoc signed natively on Linux via [`tooling/linux/sign_macho_4k.py`](../tooling/linux/sign_macho_4k.py) (`CS_ADHOC`, 4 KiB page shift `12`, CodeDirectory `0x20400`), packed into `NGPUADD2`, and its 40-char CDHashes are appended to `kernel.macho.trustcache`.
 

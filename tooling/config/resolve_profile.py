@@ -37,7 +37,7 @@ MLB_RE = re.compile(r"^[A-Z0-9-]{12,24}$")
 
 BASE_MACOS_KERNEL_ARGS = [
     "debug=0x14e",
-    "kt_fixed_zones=240",
+    "kt_fixed_zones=120",
     "-no_slto_panic",
     "use_contiguous_hint=0",
     "native-source-storage=1",
@@ -50,17 +50,20 @@ BASE_MACOS_KERNEL_ARGS = [
     "offline-legacy-pm=1",
     "offline-legacy-validate=1",
     "offline-legacy-transfer=1",
-    "offline-legacy-cpu-present=1",
     "offline-legacy-phase=4",
     "offline-key-events=1",
     "aks=1",
+    "aks-sls=3",
+    "aks-data-identity=1",
+    "aks-keybag=1",
     "offline-hid-input=1",
     "offline-hid-home=1",
     "touch=4",
     "touch-hid=1",
+    "touch-split=1",
     "buttons=1",
     "keyboard=1",
-    "log=0",
+    "log=1",
     "smp=1",
     "armcpu-spi-ipi=1",
     "armcpu-self-ipi=1",
@@ -68,10 +71,12 @@ BASE_MACOS_KERNEL_ARGS = [
     "backlight=1",
     "cpufreq=4",
     "dpu-scanout=2",
+    "dpu-ubwc=2",
+    "dpu-vblank=1",
+    "dp=3",
     "no-lc=1",
     "vsync=120",
     "vsync-fixed=1",
-    "disable-watchdogd=1",
     "usb=1",
     "adsp=2",
     "audio=4",
@@ -79,6 +84,8 @@ BASE_MACOS_KERNEL_ARGS = [
     "apfs-boot-shim=1",
     "ethernet=1",
     "bluetooth=1",
+    "awdl=1",
+    "als=2",
     "fb-half=2",
     "gpu-power=9",
     "gpu-metal=1",
@@ -88,14 +95,16 @@ BASE_MACOS_KERNEL_ARGS = [
     "gpu-addon=1",
     "timebase-hz=24000000",
     "ca-triple-buffer=1",
-    "ca-free-wakeup=1",
-    "autoreset=0",
+    "vm_compression_limit=163840",
     "ci-mps=0",
+    "fingerprint=1",
 ]
 
 DEFAULT_TEXT_FIXUPS = [
     "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
-    "dyld_shared_cache_arm64e.15,63b7ca8,68008052,28008052",
+    "dyld_shared_cache_arm64e.03,5dfde50,c332082a,e303162a",
+    "appstoreagent,6d3388,412a009021801f91,c12a009021803391",
+    "dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294",
     "Storage,13b760,3e230194,000080d2",
     "Storage,13bef8,58210194,000080d2",
     "Storage,13ce40,861d0194,000080d2",
@@ -350,6 +359,8 @@ def resolve_profile(
         raise RepoError(f"bootmenu.timeout must be 0..300, got {timeout}")
 
     macos_cfg = cfg["macos"]
+    if bool(macos_cfg.get("awdl_probe", False)):
+        warnings.append("macos.awdl_probe is superseded by upstream UniXNU-sheng awdl=1 (WifiAwdl.cpp).")
     kernel_args = _build_kernel_args(macos_cfg)
     fw = cfg["firmware"]
 
@@ -488,6 +499,8 @@ def render_board_override_toml(resolved: dict[str, Any]) -> str:
     lines.extend([
         "",
         f'[os_overrides."{profile}".payload.runtime]',
+        'gpu_backend = "native"',
+        "fingerprint = true",
         f"data_gib = {st['data_gib']}",
         "",
     ])
@@ -536,7 +549,7 @@ def render_unixnu_toml(resolved: dict[str, Any]) -> str:
     if st["mode"] == "triboot":
         deb_args = (
             f'udmabuf.size_limit_mb=256 root=PARTLABEL={st["debian_part_label"]} '
-            'quiet splash plymouth.ignore-serial-consoles fbcon=map:1'
+            'console=tty0 fbcon=map:0'
         )
         lines.extend([
             "[[entry]]",

@@ -1,4 +1,6 @@
-# Opt-In SM8550 Camera Probe Scaffolding (`macos.camera_mode = 1|2`)
+# Opt-In SM8550 Camera Probe Scaffolding (Superseded Upstream)
+
+> **Status (2026-12-29):** Superseded upstream in `UniXNU/UniXNU-sheng @ 989cd27e` by `drivers/QcomCamera` (`cam=1`, virtual UVC 1.1 camera). Retained here solely for historical Stage-1 reference and not applied over upstream `CameraProbe.cpp`.
 
 ## Purpose
 

@@ -279,6 +279,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             macos_sdk=args.macos_sdk,
             base_gpuaddon=args.base_gpuaddon,
             base_trustcache=args.base_trustcache,
+            gpu_backend=args.gpu_backend,
             dry_run=args.dry_run,
         )
 
@@ -392,6 +393,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bd.add_argument("--data-ramdisk", type=Path, default=Path("scratch-data.img"))
     p_bd.add_argument("--base-gpuaddon", type=Path, default=None)
     p_bd.add_argument("--base-trustcache", type=Path, default=None)
+    p_bd.add_argument("--gpu-backend", choices=["native", "m2v"], default="native")
     p_bd.add_argument("--stock-boot", type=Path, default=None)
     p_bd.add_argument("--uefi-payload", type=Path, default=None)
     p_bd.add_argument("-o", "--output", type=Path, default=None)

@@ -10,4 +10,4 @@ uefi_high_ram_base = "0x8c0000000"
 uefi_high_ram_max_end = "0xa00000000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64
-owned_memory_outside_reserved = ["0xd0000000:0x10000"]
+owned_memory_outside_reserved = ["0xd0000000:0x70000"]

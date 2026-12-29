@@ -94,8 +94,13 @@ static void test_named(void)
 		{ "no UEFI payload -> stock", { 1, 0, 0, 0, 0, 1, 0xA1 }, PIANO_TARGET_STOCK, 0, 0 },
 		{ "once android -> Android, consumed to 0x00", { 1, 0, 1, 0, 0, 1, 0xA1 }, PIANO_TARGET_ANDROID, 1, 0x00 },
 		{ "once android + vol-up -> macOS, consumed", { 1, 0, 1, 0, 1, 1, 0xA1 }, PIANO_TARGET_MACOS, 1, 0x00 },
+#if defined(SHENG_MENU_FIRST) && SHENG_MENU_FIRST
+		{ "stale 0xA4 without one-shot -> UEFI menu (menu-first)", { 1, 0, 1, 0, 0, 1, 0xA4 }, PIANO_TARGET_MACOS, 0, 0 },
+		{ "stale 0xA4 + vol-up -> Android (menu-first)", { 1, 0, 1, 0, 1, 1, 0xA4 }, PIANO_TARGET_ANDROID, 0, 0 },
+#else
 		{ "default android -> Android, nothing written", { 1, 0, 1, 0, 0, 1, 0xA4 }, PIANO_TARGET_ANDROID, 0, 0 },
 		{ "default android + vol-up -> macOS", { 1, 0, 1, 0, 1, 1, 0xA4 }, PIANO_TARGET_MACOS, 0, 0 },
+#endif
 		{ "default android + once macos -> macOS, back to 0xA4", { 1, 0, 1, 0, 0, 1, 0xA6 }, PIANO_TARGET_MACOS, 1, 0xA4 },
 		{ "default android + once android -> Android, 0xA4", { 1, 0, 1, 0, 0, 1, 0xA5 }, PIANO_TARGET_ANDROID, 1, 0xA4 },
 		{ "once macos on default macos -> macOS, 0x00", { 1, 0, 1, 0, 0, 1, 0xA2 }, PIANO_TARGET_MACOS, 1, 0x00 },
@@ -113,6 +118,20 @@ static void test_named(void)
 			CHECK(o.new_flag == c[i].nf, "%s: new %#x", c[i].name, o.new_flag);
 		CHECK(o.if_write_fails == PIANO_TARGET_MACOS, "%s: fail-safe", c[i].name);
 	}
+#if defined(SHENG_MENU_FIRST) && SHENG_MENU_FIRST
+	/* Verify menu-action self-heal: 0xA4 -> 0xA1 (ONCE_ANDROID + DEFAULT_MACOS) -> selector consumes to 0x00 */
+	{
+		unsigned wanted = 0, next = 0;
+		CHECK(piano_bootflag_apply(0xA4, PIANO_REQ_ONCE_ANDROID, &wanted) == 0 && wanted == 0xA5, "0xA4->0xA5");
+		CHECK(piano_bootflag_apply(wanted, PIANO_REQ_DEFAULT_MACOS, &next) == 0 && next == 0xA1, "0xA5->0xA1");
+		struct piano_sel_in in1 = { 1, 0, 1, 0, 0, 1, next };
+		struct piano_sel_out o1 = piano_select(&in1);
+		CHECK(o1.target == PIANO_TARGET_ANDROID && o1.write_flag == 1 && o1.new_flag == 0x00, "0xA1 -> Android + 0x00");
+		struct piano_sel_in in2 = { 1, 0, 1, 0, 0, 1, o1.new_flag };
+		struct piano_sel_out o2 = piano_select(&in2);
+		CHECK(o2.target == PIANO_TARGET_MACOS && o2.write_flag == 0, "0x00 -> UEFI menu");
+	}
+#endif
 	printf("named cases: %u\n", i);
 }
 

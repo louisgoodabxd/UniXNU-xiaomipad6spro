@@ -19,18 +19,18 @@ Target OS build: **macOS 27.3 (`26C5035r`, XNU 12377)** paired with **Debian Lin
 | **Boot & Storage** | Hardware Vol-Up HyperOS bypass / Vol-Down Fastboot | ✅ Verified (Installed) | 4-sample debounced SPMI button poll in pre-UEFI selector |
 | **Boot & Storage** | Unified UEFI menu (`action` tags, custom logo/splash) | ✅ Verified (Installed) | `tooling/firmware/apply_uefi_patches.py` (Stage 2b + Stage 3 unified `TypeTag`) |
 | **Boot & Storage** | Persistent `macos` partition (`SHNGROOT` v2 + APFS Data) | ✅ Verified (Installed) | Protected dual/tri-boot layout (`NativeUfs` / `ShengUfs` `RootLayout.h` -> `macos`) |
-| **Boot & Storage** | System Settings -> Storage reporting (`Storage.appex`) | ✅ Verified (Installed) | 8 arm64e slice fixups in `board.override.toml` / `patches/board/08-board-storage-appex.patch` |
+| **Boot & Storage** | System Settings -> Storage reporting (`Storage.appex`) | ✅ Verified (Installed) | 8 arm64e slice fixups in `board.override.toml` / `patches/board/01-board-storage-appex.patch` (rebased on `989cd27e`) |
 | **Build Pipeline** | Zero-macOS / Zero-Xcode Linux `SHNGROOT` v2 rootfs | ✅ Verified | `blacktop/ipsw` (`ipsw fw aea`) + pure-Python `udif.py` + `lzfse` + Linux ELF `VerifiedRoot` |
 | **Build Pipeline** | Zero-macOS Linux GPU / Metal / Audio / XNU / UEFI build | ✅ Verified | `cctools-port 1030.6.3-ld64-956.6` + `lld-24` + `sign_macho_4k.py` + `toolchain` wrappers |
 | **Memory** | 12 GiB LPDDR5x SKU (`0x280000000` owned window) | ✅ Verified (Installed) | `configs/profiles/ram-12g.toml`, `kern.maxvnodes = 163840`, optional `ShengInitrd` |
 | **Memory** | 8 GiB & 16 GiB LPDDR5x SKUs | 🟡 Community / Opt-In | Parameterized in `ram-8g.toml` (`78848` vnodes) & `ram-16g.toml` (`0x340000000` within `13 GiB` DarwinBoot ceiling); awaiting per-SKU unit feedback |
 | **Input** | Open-source UEFI Magnetic Keyboard Cover (`ShengCoverKeyboardDxe`) | ✅ Verified (Installed) | Polled 1 MHz GENI I2C9 (`QUP2 SE1`), `/EFI/UniXNU/MCU_Upgrade.bin`, multi-instance `ConIn`, macOS handoff `stage=7 err=0 i2c_fail=0` |
 | **Input** | macOS Magnetic Keyboard Cover + Precision Touchpad | ✅ Verified (Installed) | WN8030 QTEE/MCU auth + lone-contact touchpad smoothing |
-| **Input** | Lid Hall Sensor anti-false-sleep gating | ✅ Verified | `patches/board/07-lid-hall-gate.patch`: suppresses lid-closed blanks when keyboard cover is detached (`74` host checks) |
-| **Display & GPU** | Internal Panel 3048x2032 120 Hz BGRA (`dpu-scanout=2`) | ✅ Verified (Installed) | CoreBrightness Mode 1 (`dyld_shared_cache` fixup -> `AppleARMBacklight`) + QuartzCore 8-bit BGRA |
-| **Display & GPU** | Adreno 740 Vulkan / Metal (`NativeAdrenoMetal` v11) | ✅ Verified | Mesa Turnip (`32 MiB` WindowServer + `16 MiB` browser CS reserve, `500 ms` idle trim) + `XR10` fallback + `192 MiB` import budget + WebKit GPU QoS |
-| **Audio & Media** | Quad-speaker ADSP Audio + Microphone | ✅ Verified (Installed) | `patches/board/01-audio-low-latency.patch` (`60 ms` macOS lead, non-double-counted `SafetyOffset`) |
-| **Audio & Media** | QcomIris H.264 / HEVC / VP9 Hardware Decode | ✅ Verified (Installed) | `patches/board/02-qcomiris-vthost-stability.patch` |
+| **Input** | Lid Hall Sensor cover-attach gating (opt-in) | 🟡 Opt-In (`patches/optional/lid-cover-gate/`) | Upstream `989cd27e` includes `LidClamshell.h` + `TouchLid.h` + DarkWake defer (supports magnetic folio covers by default); optional cover-attach gate rebased for bare-tablet stray-magnet suppression |
+| **Display & GPU** | Internal Panel 3048x2032 120 Hz + External DP Alt Mode | ✅ Verified (Upstream `989cd27e`) | DPU 9.0 4-layer scanout, UBWC 4.0, HW VSync (`dpu-vblank=1`), USB-C DP Alt Mode (`dp=3`) |
+| **Display & GPU** | Adreno 740 Metal (`NativeMetal @ 46e522aa`) | ✅ Verified (Upstream Mainline) | Direct `AIR -> NIR -> ir3 -> PM4` (zero Turnip/`metal2vulkan`; legacy `AdrenoMetal` archived) |
+| **Audio & Media** | 8-speaker Dolby/CS35L43 ADSP Audio + 4-mic SoundWire | ✅ Verified (Upstream `989cd27e`) | Upstream low-latency audio HAL |
+| **Audio & Media** | QcomIris H.264 / HEVC / VP9 / AV1 Hardware Decode | ✅ Verified (Upstream `d037ff98`) | `drivers/QcomIris` submodule |
 | **Audio & Media** | QcomIris H.264 / HEVC Hardware Encode | 🟡 Partial / Dormant | Latent encoder paths inside `VtHost.cpp`; VideoToolbox encoder inventory (`E2+`) tracked in [`docs/TODO.md`](TODO.md) |
 | **Power & Thermal** | AppleSMC Stand-In (`MSHP=1`, HighPowerMode) + Thermal Guard | ✅ Verified | `patches/board/03-smc-standin.patch` + `patches/board/04-power-thermal-cpufreq-battery.patch` (`0xffffffff` sentinel reject) |
 | **Power & Thermal** | UEFI/macOS `Power off` shutdown | ✅ Verified (Unplugged) | Clean PMIC cold shutdown when USB-C cable is disconnected (Qualcomm PMIC VBUS auto-reboots when powered over USB-C) |

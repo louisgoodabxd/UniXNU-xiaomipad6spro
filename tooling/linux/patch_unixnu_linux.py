@@ -63,15 +63,15 @@ def patch_unixnu_core(core: Path) -> None:
                 raise RepoError(f"Unexpected VerifiedRoot check.py format at {chk_py}")
             write_text_lf(chk_py, c.replace(OLD_VERIFIED_ROOT, NEW_VERIFIED_ROOT, 1))
 
-    # 12/16 GiB RAM window ceiling (up to 13 GiB DarwinBoot limit)
-    for rel_p, old_s, new_s in (
-        ("drivers/DarwinBoot/DarwinBootPkg/Driver/WindowSize.h", "size <= 0x200000000ULL", "size <= 0x340000000ULL"),
-        ("scripts/unixnu/devicetree.py", "0x10000000 <= size <= 0x200000000", "0x10000000 <= size <= 0x340000000"),
+    # 12/16 GiB RAM window ceiling (upstream UniXNU 8d507ace / DarwinBoot e27fa7b0 already allow up to 16 GiB)
+    for rel_p, old_s, new_s, ok_marker in (
+        ("drivers/DarwinBoot/DarwinBootPkg/Driver/WindowSize.h", "size <= 0x200000000ULL", "size <= 0x400000000ULL", "size <= 0x340000000ULL"),
+        ("scripts/unixnu/devicetree.py", "0x10000000 <= size <= 0x200000000", "0x10000000 <= size <= 0x400000000", "0x10000000 <= size <= 0x340000000"),
     ):
         fp = core / rel_p
         if fp.is_file():
             ft = fp.read_text(encoding="utf-8")
-            if new_s not in ft and old_s in ft:
+            if new_s not in ft and ok_marker not in ft and old_s in ft:
                 write_text_lf(fp, ft.replace(old_s, new_s, 1))
 
 
@@ -97,20 +97,30 @@ def _apply_git_patch_idempotent(repo_dir: Path, patch_file: Path) -> None:
     raise RepoError(f"Patch {patch_file.name} failed cleanly check against {repo_dir}: {chk.stderr.strip()}")
 
 
-def patch_sheng_board(device_dir: Path, resolved: dict, core_dir: Path | None = None) -> None:
-    # 1. Apply default board patches cleanly
+def patch_sheng_board(
+    device_dir: Path,
+    resolved: dict,
+    core_dir: Path | None = None,
+    *,
+    gpu_backend: str = "native",
+    lid_cover_gate: bool = False,
+    native_metal_no_fsync: bool = False,
+) -> None:
+    # 1. Apply rebased default board patches cleanly
     for patch_file in sorted((REPO_ROOT / "patches/board").glob("*.patch")):
         _apply_git_patch_idempotent(device_dir, patch_file)
 
-    # 2. Sync updated Mesa Turnip + AdrenoMetal patches + device XNU patch
-    for src_dir, rel_dst in (
-        (REPO_ROOT / "patches/adreno-mesa", "patches/adreno-mesa"),
-        (REPO_ROOT / "patches/adreno-metal", "patches/adreno-metal"),
-    ):
-        dst_dir = device_dir / rel_dst
-        dst_dir.mkdir(parents=True, exist_ok=True)
-        for p in src_dir.glob("*.patch"):
-            shutil.copyfile(p, dst_dir / p.name)
+    # 2. Legacy Mesa Turnip + AdrenoMetal patches apply only when explicitly requesting deprecated m2v backend
+    if gpu_backend == "m2v":
+        for src_dir, rel_dst in (
+            (REPO_ROOT / "patches/legacy/adreno-mesa", "patches/adreno-mesa"),
+            (REPO_ROOT / "patches/legacy/adreno-metal", "patches/adreno-metal"),
+        ):
+            if src_dir.is_dir():
+                dst_dir = device_dir / rel_dst
+                dst_dir.mkdir(parents=True, exist_ok=True)
+                for p in src_dir.glob("*.patch"):
+                    shutil.copyfile(p, dst_dir / p.name)
 
     xnu_patch_src = REPO_ROOT / "patches/xnu/01-sheng-deny-exec.patch"
     if xnu_patch_src.is_file() and device_dir.is_dir():
@@ -125,19 +135,21 @@ def patch_sheng_board(device_dir: Path, resolved: dict, core_dir: Path | None = 
                 sep = "" if (not raw_series or raw_series.endswith("\n")) else "\n"
                 write_text_lf(series_path, raw_series + sep + "sheng-deny-exec.patch\n")
 
-    # 3. Optional AWDL micro-probe
-    if resolved["macos"].get("awdl_probe"):
-        _apply_git_patch_idempotent(device_dir, REPO_ROOT / "patches/optional/awdl-probe/05a-wifinet-awdl-probe.patch")
-        ath_sub = device_dir / "drivers/Ath12kWifi"
-        if (ath_sub / ".git").exists():
-            _apply_git_patch_idempotent(ath_sub, REPO_ROOT / "patches/optional/awdl-probe/05b-ath12k-awdl-probe.patch")
+    # 3. Optional lid-hall cover gate (opt-in so smart-folio covers stay supported by default)
+    if lid_cover_gate:
+        _apply_git_patch_idempotent(device_dir, REPO_ROOT / "patches/optional/lid-cover-gate/01-lid-hall-cover-gate.patch")
 
-    # 4. Optional Camera scaffolding
+    # 4. Optional NativeMetal AIR cache fsync gate (skip fsync unless NATIVE_METAL_AIR_CACHE_FSYNC=1)
+    if native_metal_no_fsync and core_dir is not None:
+        nm_dir = core_dir / "drivers/NativeMetal"
+        if (nm_dir / ".git").exists() or (nm_dir / "cpp/air-to-nir/src/air_cache.cpp").is_file():
+            _apply_git_patch_idempotent(nm_dir, REPO_ROOT / "patches/optional/native-metal/0001-air-cache-skip-sync-fsync.patch")
+
+    # 5. Legacy AWDL probe & camera scaffolding are superseded upstream by awdl=1 (WifiAwdl.cpp) and QcomCamera (cam=1).
+    if resolved["macos"].get("awdl_probe"):
+        print("NOTE: patches/optional/awdl-probe is superseded by upstream UniXNU-sheng awdl=1 (WifiAwdl.cpp); skipped.", file=sys.stderr)
     if int(resolved["macos"].get("camera_mode", 0)) > 0:
-        pkg = device_dir / "package"
-        for p in (REPO_ROOT / "patches/optional/camera").glob("*"):
-            if p.suffix in (".h", ".cpp"):
-                shutil.copyfile(p, pkg / p.name)
+        print("NOTE: patches/optional/camera is superseded by upstream drivers/QcomCamera (cam=1); not overwriting CameraProbe.cpp.", file=sys.stderr)
 
     # 5. Patch ShengUfs RootLayout.h (and NativeUfs if present) for dual/tri-boot (`macos` instead of `userdata`)
     st = resolved["storage"]
@@ -179,11 +191,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--unixnu", type=Path, required=True, help="Path to fetched UniXNU core repo")
     ap.add_argument("--device", type=Path, required=True, help="Path to fetched UniXNU-sheng device repo")
     ap.add_argument("--config", type=Path, default=None)
+    ap.add_argument("--gpu-backend", choices=["native", "m2v"], default="native")
+    ap.add_argument("--lid-cover-gate", action="store_true", help="Apply opt-in lid Hall cover-attach gate")
+    ap.add_argument("--native-metal-no-fsync", action="store_true", help="Apply opt-in NativeMetal AIR cache fsync gate")
     args = ap.parse_args(argv)
 
     resolved = resolve_profile(config_path=args.config)
     patch_unixnu_core(args.unixnu)
-    patch_sheng_board(args.device, resolved, core_dir=args.unixnu)
+    patch_sheng_board(
+        args.device,
+        resolved,
+        core_dir=args.unixnu,
+        gpu_backend=args.gpu_backend,
+        lid_cover_gate=args.lid_cover_gate,
+        native_metal_no_fsync=args.native_metal_no_fsync,
+    )
     print(
         f"PATCHED OK: core={args.unixnu} device={args.device} "
         f"serial={resolved['identity']['serial_number']} wifi_mac={resolved['identity']['wifi_mac_hex']} "

@@ -35,35 +35,200 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -v
 
-      - name: Run C99 ASan/UBSan host tests (selector & cover keyboard)
+      - name: Run C99 ASan/UBSan host tests (selector default + menu-first & cover keyboard)
         run: |
           make -C firmware/selector test
           make -C firmware/drivers/ShengCoverKeyboardDxe test
 
-      - name: Verify freestanding AArch64 selector binary & zero forbidden relocations
+      - name: Verify freestanding AArch64 selector binary (both modes) & zero forbidden relocations
         run: |
-          make -C firmware/selector
-          test -s firmware/selector/build/selector.bin
-          python3 - <<'EOF'
+          for mode in 0 1; do
+            make -C firmware/selector clean all SHENG_MENU_FIRST="${mode}"
+            test -s firmware/selector/build/selector.bin
+            python3 - "${mode}" <<'EOF'
           import sys
           from pathlib import Path
           sys.path.insert(0, ".")
           from tests.test_pack_triboot import make_synthetic_stock_boot
           from tooling.firmware.pack_triboot import pack_triboot_image, unpack_stock_boot_image, verify_triboot_image
 
+          mode = sys.argv[1]
           sel = Path("firmware/selector/build/selector.bin").read_bytes()
           stock = make_synthetic_stock_boot()
           combined, info = pack_triboot_image(stock, sel, b"SHIM" + b"\xAB" * 8188)
           ver = verify_triboot_image(combined)
           recovered = unpack_stock_boot_image(combined)
           assert len(recovered) > 0 and ver["uefi_size"] == 8192
-          print("Verified compiled AArch64 selector.bin:", len(sel), "B, info:", info)
+          print(f"Verified selector.bin (SHENG_MENU_FIRST={mode}): {len(sel)} B, info: {info}")
           EOF
+          done
+
+  upstream-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C/C++ host test toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git python3
+
+      - name: Fetch exact pinned upstream repositories from pins.toml
+        run: |
+          python3 - <<'EOF'
+          import pathlib, subprocess, tomllib
+
+          pins = tomllib.loads(pathlib.Path("pins.toml").read_text(encoding="utf-8"))["source"]
+          work = pathlib.Path("_upstream_ci")
+          work.mkdir(exist_ok=True)
+          targets = [
+              ("UniXNU", work / "UniXNU"),
+              ("UniXNU-sheng", work / "UniXNU-sheng"),
+              ("uefi-sheng", work / "uefi-sheng"),
+              ("DarwinBoot", work / "UniXNU/drivers/DarwinBoot"),
+              ("ShengUfs", work / "UniXNU-sheng/drivers/ShengUfs"),
+              ("VerifiedRoot", work / "UniXNU/kits/VerifiedRoot"),
+              ("NativeMetal", work / "UniXNU/drivers/NativeMetal"),
+          ]
+          for name, dst in targets:
+              url = pins[name]["git"]
+              commit = pins[name]["commit"]
+              print(f"Fetching {name} @ {commit[:12]} -> {dst}", flush=True)
+              dst.mkdir(parents=True, exist_ok=True)
+              subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True)
+              subprocess.run(["git", "-C", str(dst), "remote", "add", "origin", url], check=True)
+              subprocess.run(["git", "-C", str(dst), "fetch", "-q", "--depth", "1", "origin", commit], check=True)
+              subprocess.run(["git", "-C", str(dst), "checkout", "-q", "FETCH_HEAD"], check=True)
+          EOF
+
+      - name: Validate active and optional patch cleanliness (--whitespace=error)
+        run: |
+          for p in patches/board/*.patch; do
+            echo "Checking $p"
+            git -C _upstream_ci/UniXNU-sheng apply --check --whitespace=error "$PWD/$p"
+          done
+          git -C _upstream_ci/UniXNU-sheng apply --check --whitespace=error "$PWD/patches/optional/lid-cover-gate/01-lid-hall-cover-gate.patch"
+          git -C _upstream_ci/UniXNU/drivers/NativeMetal apply --check --whitespace=error "$PWD/patches/optional/native-metal/0001-air-cache-skip-sync-fsync.patch"
+
+      - name: Test patchers idempotently across 8 / 12 / 16 GiB RAM profiles
+        run: |
+          python3 - <<'EOF'
+          import pathlib, subprocess, sys
+          sys.path.insert(0, ".")
+          from tooling.config.resolve_profile import resolve_profile
+          from tooling.firmware.apply_uefi_patches import apply_uefi_patches
+          from tooling.linux.patch_unixnu_linux import patch_sheng_board, patch_unixnu_core
+
+          core = pathlib.Path("_upstream_ci/UniXNU")
+          sheng = pathlib.Path("_upstream_ci/UniXNU-sheng")
+          uefi = pathlib.Path("_upstream_ci/uefi-sheng")
+          nm = core / "drivers/NativeMetal"
+          sufs = sheng / "drivers/ShengUfs"
+          vroot = core / "kits/VerifiedRoot"
+
+          def reset_all():
+              for d in (core, sheng, uefi, nm, sufs, vroot):
+                  subprocess.run(["git", "-C", str(d), "checkout", "-q", "--", "."], check=True)
+                  subprocess.run(["git", "-C", str(d), "clean", "-qfd"], check=True)
+
+          for ram_gb in (8, 12, 16):
+              reset_all()
+              res = resolve_profile(overrides={"ram_gb": ram_gb, "storage_mode": "triboot"})
+              assert res["macos"]["kernel_args_bytes"] < 1000, f"RAM {ram_gb}G boot args too long"
+              for run_idx in (1, 2):
+                  patch_unixnu_core(core)
+                  patch_sheng_board(
+                      sheng,
+                      res,
+                      core_dir=core,
+                      lid_cover_gate=(ram_gb == 16),
+                      native_metal_no_fsync=(ram_gb == 16),
+                  )
+                  apply_uefi_patches(core, uefi, res)
+              assert 'wanted[] = "macos";' in (sufs / "RootLayout.h").read_text(encoding="utf-8")
+              assert (core / "package/UniXNUPkg/Library/UniXNULib/ShengBootFlag.c").is_file()
+              assert (uefi / "Platforms/Xiaomi/shengPkg/Drivers/ShengUfsBlockIoDxe/ShengUfsBlockIoDxe.c").is_file()
+              assert (uefi / "Platforms/Xiaomi/shengPkg/Drivers/ShengCoverKeyboardDxe/ShengCoverKeyboardDxe.c").is_file()
+              print(f"PASS idempotent integration for RAM={ram_gb}G (args={res['macos']['kernel_args_bytes']}/999 B)")
+          EOF
+
+      - name: Compile-check patched Python tooling & run upstream + patch host tests
+        run: |
+          python3 -m py_compile \
+            _upstream_ci/UniXNU/scripts/unixnu/ipsw.py \
+            _upstream_ci/UniXNU/scripts/unixnu/devicetree.py \
+            _upstream_ci/UniXNU/kits/VerifiedRoot/tests/check.py \
+            _upstream_ci/UniXNU-sheng/scripts/make-sheng-adt.py \
+            _upstream_ci/UniXNU-sheng/scripts/make-sparse-delta.py \
+            _upstream_ci/UniXNU-sheng/scripts/check-sparse-delta.py
+
+          echo "=== sparse-delta alias guard unit tests ==="
+          python3 _upstream_ci/UniXNU-sheng/scripts/check-sparse-delta.py -v
+
+          echo "=== make-sheng-adt 13 GiB & 16 GiB smoke tests ==="
+          python3 _upstream_ci/UniXNU-sheng/scripts/make-sheng-adt.py \
+            --dram-size 0x400000000 --owned-memory-size 0x340000000 --output /tmp/test-13g.adt
+          python3 _upstream_ci/UniXNU-sheng/scripts/make-sheng-adt.py \
+            --dram-size 0x400000000 --owned-memory-size 0x400000000 --output /tmp/test-16g.adt
+          if python3 _upstream_ci/UniXNU-sheng/scripts/make-sheng-adt.py \
+            --dram-size 0x400000000 --owned-memory-size 0x400200000 --output /tmp/test-bad.adt; then
+            echo "ERROR: make-sheng-adt.py should reject >16 GiB window" >&2
+            exit 1
+          fi
+
+          echo "=== DarwinBoot window-size.c host test ==="
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            _upstream_ci/UniXNU/drivers/DarwinBoot/Test/window-size.c -o /tmp/window-size
+          /tmp/window-size
+
+          echo "=== ThermalProbe.h 0xffffffff bus-error rejection ASan/UBSan test ==="
+          cc -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -I_upstream_ci/UniXNU-sheng/package -x c - -o /tmp/test-thermal-mmio <<'EOF'
+          #include <assert.h>
+          #include <stdint.h>
+          #include "ThermalProbe.h"
+          int main(void) {
+              int32_t mc = 0;
+              uint32_t bad_all[3] = {0xffffffffu, 0xffffffffu, 0xffffffffu};
+              assert(thermal_pick(bad_all, 3, &mc) == 0);
+              uint32_t bad_then_ok[3] = {0xffffffffu, THERMAL_STATUS_VALID | 420u, 0};
+              assert(thermal_pick(bad_then_ok, 3, &mc) == 1 && mc == 42000);
+              uint32_t too_hot[2] = {THERMAL_STATUS_VALID | 1800u, THERMAL_STATUS_VALID | 1800u};
+              assert(thermal_pick(too_hot, 2, &mc) == 0);
+              uint32_t cold_ok[1] = {THERMAL_STATUS_VALID | (uint32_t)(-200 & 0xfff)};
+              assert(thermal_pick(cold_ok, 1, &mc) == 1 && mc == -20000);
+              uint32_t pair_ok[2] = {350u, 350u};
+              assert(thermal_pick(pair_ok, 2, &mc) == 1 && mc == 35000);
+              return 0;
+          }
+          EOF
+          /tmp/test-thermal-mmio
+
+          echo "=== Upstream UniXNU-sheng host tests (with lid-cover-gate applied) ==="
+          for script in \
+            check-lid-clamshell-host.py \
+            check-touch-lid-host.py \
+            check-wn8030-host.py \
+            check-keyboard-cover-host.py \
+            check-keyboard-link-host.py \
+            check-keyboard-service-host.py \
+            check-thermal-policy-host.py \
+            check-thermal-level-host.py \
+            check-wifi-awdl-host.py; do
+            echo "--- Running $script ---"
+            python3 "_upstream_ci/UniXNU-sheng/scripts/$script"
+          done
+
+      - name: Run upstream lid-clamshell host test without optional cover gate
+        run: |
+          git -C _upstream_ci/UniXNU-sheng checkout -q -- package/LidClamshell.h package/KeyboardProbe.cpp package/tests/lid_clamshell_host.c
+          python3 _upstream_ci/UniXNU-sheng/scripts/check-lid-clamshell-host.py
 
   build-4k:
     if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_4k)
     runs-on: ubuntu-latest
-    needs: verify
+    needs: [verify, upstream-integration]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,15 +238,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Resolve 4 KiB device profile
+      - name: Resolve 4 KiB device profile (8 / 12 / 16 GiB)
         run: |
           ./sheng-build config validate
-          ./sheng-build config resolve
+          ./sheng-build config resolve --ram-gb 12 --out-dir out/resolved-12g
+          ./sheng-build config resolve --ram-gb 16 --out-dir out/resolved-16g
           test "$(python3 -c 'import tomllib; print(tomllib.load(open("configs/device.example.toml", "rb"))["storage"]["lba_bytes"])')" = 4096
 
       - name: Build selector and verify 4 KiB Mach-O signer
         run: |
-          make -C firmware/selector
+          make -C firmware/selector clean all SHENG_MENU_FIRST=0
+          cp firmware/selector/build/selector.bin out/selector-default.bin
+          make -C firmware/selector clean all SHENG_MENU_FIRST=1
+          cp firmware/selector/build/selector.bin out/selector-menu-first.bin
+          make -C firmware/selector clean all SHENG_MENU_FIRST=0
           python3 -m unittest tests.test_sign_macho_4k -v
           test -s firmware/selector/build/selector.bin
 
@@ -91,4 +261,8 @@ jobs:
           name: sheng-4k-selector-and-signer
           path: |
             firmware/selector/build/selector.bin
+            out/selector-default.bin
+            out/selector-menu-first.bin
+            out/resolved-12g/unixnu.toml
+            out/resolved-16g/unixnu.toml
             tooling/linux/sign_macho_4k.py

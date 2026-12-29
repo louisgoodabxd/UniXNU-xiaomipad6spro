@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 /** @file
   Sheng tri-boot flag writer for UniXNULib (FD side of selector.c/bootflag.h).
   Staged into UniXNULib by tooling/firmware/apply_uefi_patches.py; not part
@@ -5,7 +6,6 @@
   0x49; ABL restart reason at 0x48. Reads on the EE0 observer channel,
   writes on the owner channel of an EE0-owned APID. A byte that is not
   ours is never overwritten; every write is read back before success.
-  SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 #include "Internal.h"
 #include "ShengBootFlag.h"
@@ -160,6 +160,15 @@ ShengBootFlagAction (
     UniXNULog ("sheng-bootflag: flag read failed\n");
     return Status;
   }
+#if defined(SHENG_MENU_FIRST) && SHENG_MENU_FIRST
+  if (piano_bootflag_apply (Old, PIANO_REQ_ONCE_ANDROID, &Wanted) != 0) {
+    UniXNULog ("sheng-bootflag: byte %02x is not ours, refusing to write\n", Old);
+    return EFI_ACCESS_DENIED;
+  }
+  if (piano_bootflag_apply (Wanted, PIANO_REQ_DEFAULT_MACOS, &Next) != 0) {
+    return EFI_DEVICE_ERROR;
+  }
+#else
   if (piano_bootflag_apply (Old, PIANO_REQ_DEFAULT_ANDROID, &Wanted) != 0) {
     UniXNULog ("sheng-bootflag: byte %02x is not ours, refusing to write\n", Old);
     return EFI_ACCESS_DENIED;
@@ -167,6 +176,7 @@ ShengBootFlagAction (
   if (piano_bootflag_apply (Wanted, PIANO_REQ_ONCE_ANDROID, &Next) != 0) {
     return EFI_DEVICE_ERROR;
   }
+#endif
   if (((UINT8)Next) == Old) {
     return EFI_SUCCESS;
   }
@@ -180,7 +190,11 @@ ShengBootFlagAction (
     UniXNULog ("sheng-bootflag: read-back mismatch, not resetting\n");
     return EFI_DEVICE_ERROR;
   }
+#if defined(SHENG_MENU_FIRST) && SHENG_MENU_FIRST
+  UniXNULog ("sheng-bootflag: %02x -> %02x (HyperOS once, menu default)\n", Old, Back);
+#else
   UniXNULog ("sheng-bootflag: %02x -> %02x (HyperOS once + default)\n", Old, Back);
+#endif
   return EFI_SUCCESS;
 }
 

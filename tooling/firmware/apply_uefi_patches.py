@@ -157,6 +157,8 @@ def _patch_selected_row_contrast(unilib: Path) -> None:
 
 def _patch_memory_map(uefi: Path, ram_gb: int, uefi_high_max_end: str) -> None:
     mm_c = uefi / "Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c"
+    text_initial = mm_c.read_text(encoding="utf-8")
+    native_sku_map = "SHENG_16GB_MEMORY_MAP" in text_initial and "SHENG_12GB_MEMORY_MAP" in text_initial
     subs = [
         # GCC + UFS MMIO regions
         (
@@ -166,36 +168,40 @@ def _patch_memory_map(uefi: Path, ram_gb: int, uefi_high_max_end: str) -> None:
             '  {"IPC_ROUTER_TOP", 0x00400000, 0x00100000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},',
             "GCC/UFS MMIO",
         ),
-        # FDT device_type = "memory" fallback
-        (
-            'Memory = FdtPathOffset (Fdt, "/memory");',
-            'Memory = FdtPathOffset (Fdt, "/memory");\n  if (Memory < 0 && Root >= 0) {\n'
-            '    for (INT32 Node = FdtFirstSubnode (Fdt, Root); Node >= 0; Node = FdtNextSubnode (Fdt, Node)) {\n'
-            '      CONST CHAR8 *Type = FdtGetProp (Fdt, Node, "device_type", &Length);\n'
-            '      if (Type != NULL && Length == 7 && CompareMem (Type, "memory", 7) == 0) { Memory = Node; break; }\n    }\n  }',
-            "FDT memory lookup",
-        ),
-        # RAM size 8/12/16 GiB
-        (
-            'Fdt32ToCpu (ReadUnaligned32 (Value)) != 8',
-            '(Fdt32ToCpu (ReadUnaligned32 (Value)) != 8 && Fdt32ToCpu (ReadUnaligned32 (Value)) != 12 && Fdt32ToCpu (ReadUnaligned32 (Value)) != 16)',
-            "RAM 8/12/16 GiB accept",
-        ),
-        (
-            '(Base >= 0x880000000ULL && End <= 0xa00000000ULL)',
-            f'(Base >= 0x880000000ULL && End <= {uefi_high_max_end}ULL)',
-            "High bank range",
-        ),
-        (
-            'if (Base == 0x8c0000000ULL && End == 0xa00000000ULL) { HasHighBank = TRUE; }',
-            f'if (Base == 0x8c0000000ULL && End >= 0x900000000ULL && End <= {uefi_high_max_end}ULL) {{ HasHighBank = TRUE; }}',
-            "HasHighBank bounds",
-        ),
-        (
-            '(Inputs[I].Base >= 0x880000000ULL && Inputs[I].End <= 0xa00000000ULL)',
-            f'(Inputs[I].Base >= 0x880000000ULL && Inputs[I].End <= {uefi_high_max_end}ULL)',
-            "Inputs high bank range",
-        ),
+    ]
+    if not native_sku_map:
+        subs.extend([
+            # Legacy pre-f8cd5789 FDT device_type = "memory" fallback & RAM size 8/12/16 GiB hacks
+            (
+                'Memory = FdtPathOffset (Fdt, "/memory");',
+                'Memory = FdtPathOffset (Fdt, "/memory");\n  if (Memory < 0 && Root >= 0) {\n'
+                '    for (INT32 Node = FdtFirstSubnode (Fdt, Root); Node >= 0; Node = FdtNextSubnode (Fdt, Node)) {\n'
+                '      CONST CHAR8 *Type = FdtGetProp (Fdt, Node, "device_type", &Length);\n'
+                '      if (Type != NULL && Length == 7 && CompareMem (Type, "memory", 7) == 0) { Memory = Node; break; }\n    }\n  }',
+                "FDT memory lookup",
+            ),
+            (
+                'Fdt32ToCpu (ReadUnaligned32 (Value)) != 8',
+                '(Fdt32ToCpu (ReadUnaligned32 (Value)) != 8 && Fdt32ToCpu (ReadUnaligned32 (Value)) != 12 && Fdt32ToCpu (ReadUnaligned32 (Value)) != 16)',
+                "RAM 8/12/16 GiB accept",
+            ),
+            (
+                '(Base >= 0x880000000ULL && End <= 0xa00000000ULL)',
+                f'(Base >= 0x880000000ULL && End <= {uefi_high_max_end}ULL)',
+                "High bank range",
+            ),
+            (
+                'if (Base == 0x8c0000000ULL && End == 0xa00000000ULL) { HasHighBank = TRUE; }',
+                f'if (Base == 0x8c0000000ULL && End >= 0x900000000ULL && End <= {uefi_high_max_end}ULL) {{ HasHighBank = TRUE; }}',
+                "HasHighBank bounds",
+            ),
+            (
+                '(Inputs[I].Base >= 0x880000000ULL && Inputs[I].End <= 0xa00000000ULL)',
+                f'(Inputs[I].Base >= 0x880000000ULL && Inputs[I].End <= {uefi_high_max_end}ULL)',
+                "Inputs high bank range",
+            ),
+        ])
+    subs.extend([
         # Optional ShengInitrd
         (
             "  SHENG_RAM_RANGE Inputs[2];\n",
@@ -225,7 +231,7 @@ def _patch_memory_map(uefi: Path, ram_gb: int, uefi_high_max_end: str) -> None:
             "  for (UINTN I = 0; I < InputCount; I++) {",
             "Optional initrd print loop",
         ),
-    ]
+    ])
     for old, new, label in subs:
         text = mm_c.read_text(encoding="utf-8")
         if new in text:
@@ -319,19 +325,21 @@ def apply_uefi_patches(unixnu_core: Path, uefi_sheng: Path, resolved: dict) -> N
 
     if darwinboot_c.is_file():
         db = darwinboot_c.read_text(encoding="utf-8")
-        if "HasBootArgToken (" not in db and "STATIC\nEFI_STATUS\nEFIAPI\nBoot (" in db:
+        legacy_verbose = '  Verbose = (AsciiStrStr (CommandLine, "-v") != NULL) || (AsciiStrStr (CommandLine, "vc-text=1") != NULL);'
+        if legacy_verbose in db:
+            if "HasBootArgToken (" not in db and "STATIC\nEFI_STATUS\nEFIAPI\nBoot (" in db:
+                _replace_once_idempotent(
+                    darwinboot_c,
+                    "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
+                    HAS_BOOT_ARG_HELPER + "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
+                    "DarwinBoot HasBootArgToken",
+                )
             _replace_once_idempotent(
                 darwinboot_c,
-                "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
-                HAS_BOOT_ARG_HELPER + "STATIC\nEFI_STATUS\nEFIAPI\nBoot (",
-                "DarwinBoot HasBootArgToken",
+                legacy_verbose,
+                '  Verbose = HasBootArgToken (CommandLine, "-v") || HasBootArgToken (CommandLine, "vc-text=1");',
+                "DarwinBoot Verbose token check",
             )
-        _replace_once_idempotent(
-            darwinboot_c,
-            '  Verbose = (AsciiStrStr (CommandLine, "-v") != NULL) || (AsciiStrStr (CommandLine, "vc-text=1") != NULL);',
-            '  Verbose = HasBootArgToken (CommandLine, "-v") || HasBootArgToken (CommandLine, "vc-text=1");',
-            "DarwinBoot Verbose token check",
-        )
 
     # 2. Export open-source DXE drivers from this repository into uefi-sheng
     drivers_dst = uefi_sheng / "Platforms/Xiaomi/shengPkg/Drivers"

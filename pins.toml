@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 # Exact pinned upstream commits for reproducible zero-macOS Linux builds.
+# Updated 2026-12-29 against latest upstream UniXNU / UniXNU-sheng / uefi-sheng / NativeMetal.
 # Nothing from these external repositories is vendored wholesale; deltas live in patches/ and firmware/.
 
 [meta]
@@ -14,41 +15,116 @@ cctools_port_tag = "1030.6.3-ld64-956.6"
 
 [source."UniXNU"]
 git = "https://github.com/UniXNU/UniXNU.git"
-# Verified reproducible build baseline; upstream main latest also recorded for tracking.
-commit = "d830d23b0d19c9322d906c21afeca1d6c54aeffe"
-latest_tested_ref = "f383c9fad229bee0e9b2161fd05c6eaf78bc858e"
-role = "Core CLI, payload/bootimg/devicetree builders, macOS 27.3 (26C5035r) profile"
+commit = "8d507acef18c003e276199af3a72edecf27fa881"
+previous_commit = "d830d23b0d19c9322d906c21afeca1d6c54aeffe"
+role = "Core CLI, payload/bootimg/devicetree builders, macOS 27.3 (26C5035r) 16K/4K hybrid profile"
 
 [source."UniXNU-sheng"]
-git = "https://github.com/mccding/UniXNU-sheng.git"
-branch = "dualboot-macos"
-commit = "cb28c7320913f7be4594d447c3f5886ba8ce4b81"
-upstream_git = "https://github.com/UniXNU/UniXNU-sheng.git"
-upstream_commit = "993f6bdd2c0eb01181f69a25a302eb6eed1e4059"
-latest_tested_ref = "1dea4c6533b7d178e31292dac2dd1970ceebf487"
-role = "Xiaomi Pad 6S Pro (sheng) board package, Audio HAL, Wi-Fi/BT, QcomIris, Adreno740 kits"
+git = "https://github.com/UniXNU/UniXNU-sheng.git"
+branch = "main"
+commit = "989cd27e39b52b74dad43d1f2b20541111d936ca"
+legacy_mccding_git = "https://github.com/mccding/UniXNU-sheng.git"
+legacy_mccding_commit = "cb28c7320913f7be4594d447c3f5886ba8ce4b81"
+role = "Xiaomi Pad 6S Pro (sheng) board package: DPU 9.0 4-layer, Touch ID, Audio HAL, Wi-Fi/AWDL, BT, Iris, DP Alt Mode"
 
 [source."uefi-sheng"]
 git = "https://github.com/UniXNU/uefi-sheng.git"
-commit = "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
-latest_tested_ref = "e0dcc1144a02979a356271fa620bddb945475460"
-role = "Mu-Silicium UEFI platform for sheng (BootShim.S, MemoryMapLib, ShengKeyInputDxe, shengPkg)"
+commit = "f8cd5789f33614fabee0901fbb512b050efbaa58"
+previous_commit = "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
+role = "Mu-Silicium UEFI platform for sheng (native SHENG_RAM_GB=8/12/16, ramdisk mailbox, no-persist bootloader reason)"
 
 [source."sm8550"]
 git = "https://github.com/UniXNU/UniXNU-sm8550-common.git"
-commit = "2dc650ca76ae38715cd0712e60a44b14fe251745"
-role = "SM8550 common SoC DTS/drivers/XNU 12377 series"
+commit = "e595ea04228e89752c1081a75bdcdbc513c473d9"
+previous_commit = "2dc650ca76ae38715cd0712e60a44b14fe251745"
+role = "SM8550 common SoC DTS/drivers/IPC/DPU/GPU/QSH/QTEE/PMIC/TSENS kits"
+
+[source."NativeMetal"]
+git = "https://github.com/UniXNU/NativeMetal.git"
+commit = "46e522aa14d1ee44737b507b442fb0204e431352"
+role = "Mainline direct Adreno 740 Metal frontend (AIR -> NIR -> ir3 -> PM4; replaces deprecated AdrenoMetal)"
 
 [source."AdrenoMetal"]
 git = "https://github.com/UniXNU/AdrenoMetal.git"
-commit = "bfb49d4e7230e03898a51dea0d51c2ba79e69645"
-role = "NativeAdrenoMetal Metal-to-Vulkan frontend + Rust translator"
+commit = "a28c12ee2abee7ad6297c43f54a2629a6c3c33d1"
+deprecated = true
+role = "DEPRECATED metal2vulkan fallback (replaced by NativeMetal)"
+
+[source."Adreno740"]
+git = "https://github.com/UniXNU/Adreno740.git"
+commit = "9bf9160945029173f2c64a688f8caed8d74927c5"
+role = "Adreno 740 kernel GPU driver (PR #48 scanout abort and UBWC lifecycle)"
 
 [source."DarwinBoot"]
 git = "https://github.com/UniXNU/DarwinBoot.git"
-commit = "8544957e04bdc43e2aac9243764ac16979f15c42"
-latest_tested_ref = "59fcf5d493a579d1a8a81b758a06686ff23f3910"
-role = "arm64e MH_FILESET XNU loader in UEFI FVMAIN"
+commit = "e27fa7b0708023282b7bc9850e2b913efe96b51c"
+previous_commit = "8544957e04bdc43e2aac9243764ac16979f15c42"
+role = "arm64e MH_FILESET XNU loader (16 GiB WindowSize, 32 MiB 16K L2 align, PoC cache clean)"
+
+[source."ArmCpu"]
+git = "https://github.com/UniXNU/ArmCpu.git"
+commit = "3c8744fc103254033712706f8c45d31d4e386a72"
+role = "ARM GICv3/timer (pinned by UniXNU 8d507ace; smp/self-ipi/spi-ipi default on, IRQ storm guard)"
+
+[source."ArmSmmu4K"]
+git = "https://github.com/UniXNU/ArmSmmu4K.git"
+commit = "caa70b01196ddc4c19f464076478aece48e1e389"
+role = "SMMU 4 KiB translation kit (2 MiB L2 blocks, 64 KiB contiguous bit, partial-unmap splitting)"
+
+[source."SoftwareAES"]
+git = "https://github.com/UniXNU/SoftwareAES.git"
+commit = "f0a748968973a1eb865d431e358cf1be902dbb11"
+role = "Software AES driver (0x89c, ECB/CTR, optional AKS keying)"
+
+[source."XnuPrelink"]
+git = "https://github.com/UniXNU/XnuPrelink.git"
+commit = "0ac4483f0ae82dda136c6fb831e43ddeb7924c30"
+role = "Fileset prelinker (__NATIVE_RODATA split overflow)"
+
+[source."GopFramebuffer"]
+git = "https://github.com/UniXNU/GopFramebuffer.git"
+commit = "9c23b508716d5aef18e2cbc319fcb7c8c1e00444"
+role = "GOP/DPU framebuffer driver (multi-layer, CursorPlane, rotation/standby)"
+
+[source."RamBlock"]
+git = "https://github.com/UniXNU/RamBlock.git"
+commit = "847e7207056bd9d2b93543b43cc272fdf6ebf57d"
+role = "Sparse RAM/overlay block driver (4 MiB pipelined readv)"
+
+[source."ShengUfs"]
+git = "https://github.com/UniXNU/ShengUfs.git"
+commit = "d9cdb02ce0f9a601224612cbbc791dc71c101801"
+role = "Sheng UFSHCI driver (16K vroot policy page alignment, direct PRDT streaming)"
+
+[source."Ath12kWifi"]
+git = "https://github.com/UniXNU/Ath12kWifi.git"
+commit = "247804bdb864f8ac7c7f3f105ed00954ebaae171"
+role = "WCN7850 ath12k Wi-Fi/AWDL driver (scan cache updates, workqueue crash recovery)"
+
+[source."QcomDwc3"]
+git = "https://github.com/UniXNU/QcomDwc3.git"
+commit = "61dec8a73bf578217fca406339cb4948a5466fa8"
+role = "SM8550 DWC3/xHCI USB-C OTG driver (pinned by UniXNU-sheng 989cd27e)"
+
+[source."QcomIris"]
+git = "https://github.com/UniXNU/QcomIris.git"
+commit = "d037ff989b174053979275f0cb444811fa397c86"
+role = "Qualcomm Iris VPU HW video decode (H.264/HEVC/VP9/AV1)"
+
+[source."QcomCamera"]
+git = "https://github.com/UniXNU/QcomCamera.git"
+commit = "8d4d13150ff062154538525111593afec412b330"
+role = "Virtual UVC 1.1 camera driver (cam=1)"
+
+[source."NativeTouchID"]
+git = "https://github.com/UniXNU/NativeTouchID.git"
+commit = "efd6177d0dc3057c9be8e8e601cdad8f61c10648"
+role = "Native Touch ID (FPC1020 + sheng-biometricd)"
+
+[source."VerifiedRoot"]
+git = "https://github.com/UniXNU/VerifiedRoot.git"
+commit = "974f043d0c71ba2e60331483a41c6c6d35274ee3"
+role = "VerifiedRoot RSA-3072 hash-tree verifier"
 
 [source."edk2"]
 git = "https://github.com/microsoft/mu_basecore.git"
@@ -58,7 +134,7 @@ role = "Microsoft Project Mu / EDK II basecore"
 [source."xnu"]
 git = "https://github.com/apple-oss-distributions/xnu.git"
 commit = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
-role = "XNU 12377 kernel source"
+role = "XNU 12377.121.6 kernel source"
 
 [source."corecrypto-2023"]
 commit = "11fba65b12d830630e248dfa8344caf8b065f26"

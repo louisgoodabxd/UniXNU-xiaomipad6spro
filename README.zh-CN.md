@@ -106,11 +106,11 @@ flowchart TD
 |---|---|---|
 | **持久化三系统冷启动 (`boot_a`)** | ✅ 已实机验证并刷入 | `sheng-selector` + `ShengUfsBlockIoDxe` + `unixnu.toml`（`macOS 27.3` / `Debian Linux` / `HyperOS`） |
 | **UEFI 启动菜单与磁吸键盘** | ✅ 已实机验证并刷入 | `ShengCoverKeyboardDxe`（WN8030 I2C9）、统一 `action` 标签、自定义 BMP Logo、音量键快捷切换 |
-| **显示与 Adreno 740 GPU 加速** | ✅ 已实机验证并运行 | 3048x2032 120 Hz BGRA（`dpu-scanout=2`）、Turnip + `NativeAdrenoMetal` v11（XR10、浏览器 QoS、192 MiB 上限） |
-| **UFS 持久化双区存储 (`SHNGROOT` v2)** | ✅ 已实机验证并运行 | 独立 `macos` GPT 分区持久化 Data + 只读验签根卷；已修复系统设置“储存空间”显示 |
-| **音频 HAL 与视频硬解 (Iris VPU)** | ✅ 已实机验证并运行 | 四扬声器 60 ms 低延迟 ADSP 音频 + H.264 / HEVC / VP9 硬件解码 |
+| **显示与 Adreno 740 GPU 加速** | ✅ 已实机验证并运行 | DPU 9.0 四层合成、UBWC 4.0、硬件 VSync、`NativeMetal @ 46e522aa`（直出 `AIR -> NIR -> ir3 -> PM4`，`AdrenoMetal` 已归档至 `patches/legacy/`） |
+| **UFS 持久化双区存储 (`SHNGROOT` v2)** | ✅ 已实机验证并运行 | 独立 `macos` GPT 分区持久化 Data + 只读验签根卷；`01-board-storage-appex.patch` 修复系统设置“储存空间”显示 |
+| **音频 HAL 与视频硬解 (Iris VPU)** | ✅ 已实机验证并运行 | 上游 `UniXNU-sheng @ 989cd27e` 8 扬声器 Dolby/CS35L43 音频 HAL + `QcomIris` H.264/HEVC/VP9/AV1 硬解 |
 | **WCN7850 Wi-Fi 与蓝牙** | ✅ 已实机验证并运行 | `ath12k` Wi-Fi（`en0` 严格对齐 FNV-1a MAC）+ QCA UART14 蓝牙；可一键关闭 `rapportd` 弹窗 |
-| **macOS 下键盘盖与触控板** | ✅ 已实机验证并运行 | WN8030 I2C9 + 霍尔开关防误触门控（`07-lid-hall-gate`）+ UEFI 移交零报错 |
+| **macOS 下键盘盖与触控板** | ✅ 已实机验证并运行 | WN8030 I2C9 + 原生 Apple Multitouch 触控板（`MTCompactV7` `0x31`）+ 可选 `patches/optional/lid-cover-gate/` |
 | **Power off 硬件关机** | ✅ 拔线实测正常 | 拔掉 USB-C 供电线可正常硬件断电关机（插线时高通 PMIC VBUS 会硬件自动唤醒，属硬件机制） |
 | **Apple 全家桶（Continuity / iCloud）** | 🟡 部分打通 / 持续完善中 | 已完成 `vmm-hide`、`campo`、`wifip2pd` 放行、AWDL TX 探针；详见 [APPLE-CONTINUITY-TODO.md](docs/APPLE-CONTINUITY-TODO.md) |
 | **摄像头 / 视频硬编 / 睡眠 / 8G&16G 内存** | 🟡 实验/可选支持 | 已含 MMCX/GDSC/CCI 探测脚手架、E1 编码与 8/16G 内存预设，详见 [TODO.md](docs/TODO.md) |
@@ -151,4 +151,4 @@ flowchart TD
 
 ## 开源协议
 
-本仓库全部原创工具、UEFI 驱动、预引导选择器与文档均采用 **`BSD-2-Clause-Patent`**（见 [`LICENSE`](LICENSE)）。第三方补丁（如 `patches/adreno-mesa/`）在打入对应外部源码树时保留其各自上游开源协议。本仓库**不包含任何** Apple 二进制文件、高通/Nanosic 原厂固件或个人隐私数据。
+本仓库全部原创工具、UEFI 驱动、预引导选择器与文档均采用 **`BSD-2-Clause-Patent`**（见 [`LICENSE`](LICENSE)）。第三方补丁（如 `patches/legacy/adreno-mesa/`）在打入对应外部源码树时保留其各自上游开源协议。本仓库**不包含任何** Apple 二进制文件、高通/Nanosic 原厂固件或个人隐私数据。

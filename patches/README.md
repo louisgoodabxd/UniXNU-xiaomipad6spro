@@ -1,21 +1,29 @@
-# Patch Series Catalog
+# Patch Series Catalog (Updated 2026-12-29)
 
-All repository deltas against the pinned upstream checkouts (`pins.toml`) are maintained as clean, modular patches and standalone open-source drivers rather than opaque monolithic forks.
+All repository deltas against the pinned upstream checkouts (`pins.toml`) are maintained as clean, modular patches that apply cleanly with `git apply --check --whitespace=error` in GitHub Actions CI.
 
 ---
 
-## Default Board Series (`patches/board/`, applied onto `UniXNU-sheng`)
+## Default Board Series (`patches/board/`, applied onto `UniXNU-sheng @ 989cd27e`)
 
 | Patch | Targets | Summary |
 |---|---|---|
-| `01-audio-low-latency.patch` | `hal/ShengAudioPlugIn.c`, `package/AudioProbe.cpp`, `package/ShengAudioReach.c` | Tightens macOS audio lead (`60 ms`, capped at `10` periods) and avoids double-counting latency inside `SafetyOffset`. |
-| `02-qcomiris-vthost-stability.patch` | `drivers/QcomIris/kernel/VtHost.cpp` | Rate-limits decode error logging, hardens H.264/HEVC/VP9 hardware decode stability, and contains dormant encoder scaffolding (`E1+`). |
-| `03-smc-standin.patch` | `package/SmcStandIn.cpp`, `package/SoftwareAesProbe.cpp`, `scripts/build-gop-legacy-display-27.py` | Registers an `AppleSMC` stand-in (`MSHP=1`, type-1 `AppleSMCClient`) so `powerd` cleanly sees HighPowerMode without breaking `libSMC`. |
-| `04-power-thermal-cpufreq-battery.patch` | `package/CpuFreqProbe.cpp`, `package/GpuPowerProbe.cpp`, `package/ShengBattery.cpp`, `package/ThermalProbe.h` | Rejects `0xffffffff` / out-of-range thermal sensor reads (`-40..150°C`), smooths GPU DCVS hysteresis, and publishes `Serial`/`BatteryData`/`NotChargingReason`. |
-| `05-boot-watchdog-vmm-hide-and-campo.patch` | `package/BootWatchdogPolicy.c`, `scripts/check-boot-watchdog-policy.py` | Sets `vmm-hide=*,!watchdogd,!WindowServer`, quiet daemon list, atomic `write_policy_file`, and keeps `com.apple.campo` enabled for Dock Apps / Spotlight. |
-| `06-wifi-events-rodata-and-wifip2pd-grant.patch` | `package/ShengEthernet.cpp`, `package/WifiNet.cpp`, `scripts/build-ath12k-wifi.py` | Moves macOS Wi-Fi `.rodata` to `__DATA_CONST,__const`, widens DFS/5G channels, emits `kEvDriverAvailable`, and adds `wifip2pd` to `NativeSandboxGrantProcess`. |
-| `07-lid-hall-gate.patch` | `package/LidClamshell.h`, `package/KeyboardProbe.cpp`, `package/tests/lid_clamshell_host.c` | Gates lid Hall close events strictly on magnetic keyboard cover attachment so bare-tablet handling never blacks out the screen (`74` host checks). |
-| `08-board-storage-appex.patch` | `board.toml` | Adds 8-location arm64e binary text fixups for `Storage.appex` (`System Settings -> Storage`) with zero personal serials/MACs (identity is injected via `resolve_profile.py`). |
+| `01-board-storage-appex.patch` | `board.toml` | Rebased 8-location arm64e binary text fixups for `Storage.appex` (`System Settings -> Storage`) with zero personal serials/MACs. |
+| `02-make-sheng-adt-16g-guard.patch` | `scripts/make-sheng-adt.py` | Raises `--owned-memory-size` cap from 8 GiB (`0x200000000`) to 16 GiB (`0x400000000`), matching `UniXNU/scripts/unixnu/devicetree.py` and `DarwinBoot/WindowSize.h`. |
+| `03-sparse-delta-alias-guard.patch` | `scripts/make-sparse-delta.py`, `scripts/check-sparse-delta.py` | Rejects aliased input/output files (`samefile`) before opening output for write, plus 6 unit tests. |
+| `04-thermal-reject-invalid-mmio.patch` | `package/ThermalProbe.h` | Rejects `0xffffffff` bus-error TSENS MMIO words and out-of-range temperatures outside `[-40, 150] °C` in `thermal_pick()`. |
+
+### Retired Board Patches (Absorbed / Superseded Upstream)
+
+The following earlier `patches/board/01..07` patches from the 2026-12-04 baseline were superseded by `UniXNU/UniXNU-sheng @ 989cd27e` and `UniXNU/UniXNU @ 8d507ace`:
+
+- Old `01-audio-low-latency.patch` -> Upstream `SafetyOffset` + `audio-lead` + 8-speaker Dolby DAP / CS35L43 HALO DSP HAL.
+- Old `02-qcomiris-vthost-stability.patch` -> Moved to `drivers/QcomIris` submodule (H.264/HEVC/VP9/AV1 hardware decode).
+- Old `03-smc-standin.patch` -> Superseded by upstream platform power/thermal stack.
+- Old `04-power-thermal-cpufreq-battery.patch` -> Superseded by upstream dual-gauge battery, PD/MiPPS, `ThermalPolicy.h`, GPU DCVS (`0xffffffff` guard kept as `04-thermal-reject-invalid-mmio.patch`).
+- Old `05-boot-watchdog-vmm-hide-and-campo.patch` -> Upstream `BootWatchdogPolicy.c` now carries the full `vmm-hide` list (`ControlCenter`, `wifip2pd`, `Weather`, `WeatherWidget`, `WindowServer`, etc.), `acm_fastsim=1`, and does not disable `com.apple.campo`.
+- Old `06-wifi-events-rodata-and-wifip2pd-grant.patch` -> Superseded by upstream `WifiAwdl.cpp`, `awdl=1`, working AirDrop (Everyone only), and `Ath12kWifi @ 247804bd`.
+- Old `07-lid-hall-gate.patch` -> Upstream now includes `LidClamshell.h` + `TouchLid.h` + DarkWake defer + wake-frame confirmation. Rebased as opt-in `patches/optional/lid-cover-gate/` so magnetic folio covers continue working by default.
 
 ---
 
@@ -23,24 +31,19 @@ All repository deltas against the pinned upstream checkouts (`pins.toml`) are ma
 
 | Patch | Targets | Summary |
 |---|---|---|
-| `01-sheng-deny-exec.patch` | `bsd/kern/kern_exec.c` | Weak hook `sheng_deny_exec_path()` allowing clean kernel-level execution gating for unsupported background daemons without modifying read-only APFS root files. |
+| `01-sheng-deny-exec.patch` | `bsd/kern/kern_exec.c` | Weak hook `sheng_deny_exec_path()` allowing clean kernel-level execution gating for unsupported background daemons without modifying read-only APFS root files (`xnu @ ac9718fb`). |
 
 ---
 
-## GPU & Metal Userspace Series (`patches/adreno-mesa/`, `patches/adreno-metal/`)
+## Optional Series (`patches/optional/`)
 
-| Patch | Summary |
-|---|---|
-| `adreno-mesa/turnip-darwin-cs-reserve.patch` | Enables 32 MiB CS reserve for `WindowServer` and 16 MiB for WebKit/Chrome/Chromium GPU helpers. |
-| `adreno-mesa/turnip-darwin-idle-trim-reclaim.patch` | Trims idle Turnip BO cache age to 500 ms for tighter memory pressure control. |
-| `adreno-metal/0001-frontend-windowserver-encode-thread.patch` | Grants `WindowServer` and browser GPU processes elevated real-time/interactive encode scheduling. |
-| `adreno-metal/0010-frontend-bounded-import-reclaim.patch` | Sets held import reclaim cap to 192 MiB (`v11`). |
-| `adreno-metal/0013-frontend-xr10-fallback.patch` | Translates unsupported `BGRA10_XR` pixel formats to `RGBA16Float` on `CAMetalLayer` & render pipelines. |
-| `adreno-metal/0014-frontend-v11-fc-required-and-wkgpu-qos.patch` | Restores `NBFunctionConstant` `isRequired` selector and adopts `QOS_CLASS_USER_INTERACTIVE` for WebKit GPU encoding. |
+- [`patches/optional/lid-cover-gate/`](optional/lid-cover-gate/README.md): Opt-in lid Hall cover-attach gate (`lid_clamshell_effective()`), verified against `UniXNU-sheng @ 989cd27e`.
+- [`patches/optional/native-metal/`](optional/native-metal/README.md): Opt-in `NATIVE_METAL_AIR_CACHE_FSYNC=1` gate for `NativeMetal @ 46e522aa`.
+- [`patches/optional/awdl-probe/`](optional/awdl-probe/README.md): Historical reference (superseded upstream by `awdl=1` / `WifiAwdl.cpp`).
+- [`patches/optional/camera/`](optional/camera/README.md): Historical Stage-1 reference (superseded upstream by `drivers/QcomCamera` / `cam=1`).
 
 ---
 
-## Opt-In Research Series (`patches/optional/`)
+## Legacy Archived Series (`patches/legacy/`)
 
-- [`patches/optional/awdl-probe/`](optional/awdl-probe/README.md): Opt-in WCN7850 AWDL/P2P frame TX micro-probe (`machdep.sheng_awdl_probe`, enabled when `macos.awdl_probe = true`).
-- [`patches/optional/camera/`](optional/camera/README.md): Opt-in SM8550 camera MMCX/GDSC/CCI Stage-1 probe scaffolding (enabled when `macos.camera_mode = 1|2`).
+[`patches/legacy/`](legacy/README.md) retains deprecated `adreno-mesa/` and `adreno-metal/` (`metal2vulkan` / Turnip) patches solely for `--gpu-backend m2v` fallback history. Mainline builds use `UniXNU/NativeMetal @ 46e522aa` directly.

@@ -157,7 +157,11 @@ static inline struct piano_sel_out piano_select(const struct piano_sel_in *in)
 	else if (v & PIANO_BOOTFLAG_ONCE_MACOS)
 		android = 0;
 	else
+#if defined(SHENG_MENU_FIRST) && SHENG_MENU_FIRST
+		android = 0; /* no one-shot pending: enter the UEFI menu (menu-first mode) */
+#else
 		android = (v & PIANO_BOOTFLAG_DEFAULT_ANDROID) != 0;
+#endif
 	if (in->key_up)
 		android = !android;
 	o.target = android ? PIANO_TARGET_ANDROID : PIANO_TARGET_MACOS;

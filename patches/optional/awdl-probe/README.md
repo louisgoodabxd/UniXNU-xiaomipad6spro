@@ -1,4 +1,6 @@
-# Opt-In WCN7850 AWDL Frame TX Micro-Probe (`macos.awdl_probe = true`)
+# Opt-In WCN7850 AWDL Frame TX Micro-Probe (Superseded Upstream)
+
+> **Status (2026-12-29):** Superseded upstream in `UniXNU/UniXNU-sheng @ 989cd27e` (`package/WifiAwdl.cpp`, `awdl=1`) and `UniXNU/Ath12kWifi @ 247804bd`, which now provide working `awdl0` / AirDrop (Everyone only). Retained here solely for historical reference and not applied by default.
 
 ## Purpose
 

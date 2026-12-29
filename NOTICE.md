@@ -54,4 +54,4 @@ We gratefully recognize and thank every upstream project, maintainer, and contri
 | `firmware/drivers/ShengCoverKeyboardDxe/` | `BSD-2-Clause-Patent` | Open-source Nanosic WN8030 GENI I2C9 DXE & keymap |
 | `firmware/selector/` | `BSD-2-Clause-Patent` | Adapted from `@lenzhang` (`UniXNU-xiaomipad8pro`) selector design with @UniXNU/`sheng` PMIC/FB parameters |
 | `patches/board/`, `patches/xnu/`, `patches/optional/` | `BSD-2-Clause-Patent` (or target file license) | Delta patches against pinned external checkouts |
-| `patches/adreno-mesa/` | `MIT` (Mesa Turnip patch) | Delta patch applied locally onto Mesa Turnip checkout |
+| `patches/legacy/adreno-mesa/` | `MIT` (Mesa Turnip patch) | Legacy fallback delta patch (archived; mainline uses `NativeMetal`) |

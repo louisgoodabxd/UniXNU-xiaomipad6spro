@@ -121,6 +121,7 @@ def build_uefi(
         ctx.board.setdefault("firmware", {}).setdefault("defines", {})["ENABLE_SECUREBOOT"] = "0"
         ctx.board["firmware"]["defines"]["SHENG_BOOT_GUARD"] = "0"
     ctx.board["firmware"]["defines"]["SHENG_VENDOR_HW"] = str(resolved["firmware"]["vendor_hw"])
+    ctx.board["firmware"]["defines"]["SHENG_RAM_GB"] = str(resolved["hardware"]["ram_gb"])
     ctx.board["firmware"]["defines"]["BUILDID_STRING"] = resolved["firmware"]["build_id"]
 
     firmware.build(ctx, modules, uefi_dir, edk2_dir, target=target)

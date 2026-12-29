@@ -5,11 +5,13 @@ AARCH64_LD ?= aarch64-linux-gnu-ld
 AARCH64_OBJCOPY ?= aarch64-linux-gnu-objcopy
 AARCH64_OBJDUMP ?= aarch64-linux-gnu-objdump
 
+SHENG_MENU_FIRST ?= 0
 HOST_CFLAGS := -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I.
 TARGET_CFLAGS := -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
 	-fno-unwind-tables -fno-asynchronous-unwind-tables -fno-pic -fno-pie \
 	-fno-jump-tables -mgeneral-regs-only -mstrict-align -mcmodel=tiny \
-	-mbranch-protection=none -fno-zero-initialized-in-bss -Wall -Wextra -Werror -c
+	-mbranch-protection=none -fno-zero-initialized-in-bss -Wall -Wextra -Werror \
+	-DSHENG_MENU_FIRST=$(SHENG_MENU_FIRST) -c
 
 BUILD := build
 
@@ -42,8 +44,10 @@ $(BUILD)/selector.bin: $(BUILD)/selector.elf
 	$(AARCH64_OBJCOPY) -O binary -j .text $< $@
 
 test: | $(BUILD)
-	$(CC) $(HOST_CFLAGS) tests/test_bootflag.c -o $(BUILD)/test_bootflag
+	$(CC) $(HOST_CFLAGS) -DSHENG_MENU_FIRST=0 tests/test_bootflag.c -o $(BUILD)/test_bootflag
 	./$(BUILD)/test_bootflag
+	$(CC) $(HOST_CFLAGS) -DSHENG_MENU_FIRST=1 tests/test_bootflag.c -o $(BUILD)/test_bootflag_menufirst
+	./$(BUILD)/test_bootflag_menufirst
 
 clean:
 	rm -rf $(BUILD)
