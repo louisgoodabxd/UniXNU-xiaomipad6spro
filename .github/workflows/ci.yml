@@ -96,6 +96,7 @@ jobs:
               ("ShengUfs", work / "UniXNU-sheng/drivers/ShengUfs"),
               ("VerifiedRoot", work / "UniXNU/kits/VerifiedRoot"),
               ("NativeMetal", work / "UniXNU/drivers/NativeMetal"),
+              ("Ath12kWifi", work / "UniXNU-sheng/drivers/Ath12kWifi"),
           ]
           for name, dst in targets:
               url = pins[name]["git"]
@@ -227,7 +228,14 @@ jobs:
             check-thermal-level-host.py \
             check-wifi-awdl-host.py; do
             echo "--- Running $script ---"
-            if ! PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 "_upstream_ci/UniXNU-sheng/scripts/$script"; then
+            rc=0
+            if [ "$script" = "check-thermal-level-host.py" ]; then
+              # macOS Clang disables LSan by default; XNU registers AppleSMCSensorDispatcher as an immortal service.
+              ASAN_OPTIONS=detect_leaks=0 PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 "_upstream_ci/UniXNU-sheng/scripts/$script" || rc=$?
+            else
+              PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 "_upstream_ci/UniXNU-sheng/scripts/$script" || rc=$?
+            fi
+            if [ "$rc" -ne 0 ]; then
               echo "FAILED: $script"
               failed="$failed $script"
             fi
