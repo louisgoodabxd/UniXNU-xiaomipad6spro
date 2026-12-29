@@ -153,6 +153,7 @@ jobs:
                   config=parsed,
                   config_name=path.name,
                   device=sheng,
+                  tree=core,
                   board={},
                   need_config=lambda p=parsed: p,
               )
