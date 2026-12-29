@@ -42,6 +42,7 @@ def _add_override_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--menu-timeout", type=int, default=None)
     p.add_argument("--menu-tag-style", choices=["action", "type", "hidden"], default=None)
     p.add_argument("--logo-bmp", default=None)
+    p.add_argument("--page-size", type=int, choices=[4096, 16384], default=None, help="Kernel/signing page size (default: 16384)")
     p.add_argument("--camera-mode", type=int, choices=[0, 1, 2], default=None)
     p.add_argument("--uefi-watchdog", type=int, choices=[0, 1], default=None)
     p.add_argument("--ssh-pubkey-file", dest="ssh_public_key_file", default=None)
@@ -70,6 +71,7 @@ def _extract_overrides(ns: argparse.Namespace) -> dict:
         "menu_timeout",
         "menu_tag_style",
         "logo_bmp",
+        "page_size",
         "camera_mode",
         "uefi_watchdog",
         "ssh_public_key_file",
@@ -136,6 +138,7 @@ def _render_device_toml_from_resolved(res: dict) -> str:
         "",
         "[macos]",
         f'os_profile = {format_toml_value(mac["os_profile"])}',
+        f'page_size = {mac["page_size"]}',
         f'camera_mode = {mac["camera_mode"]}',
         f'awdl_probe = {"true" if mac["awdl_probe"] else "false"}',
         f'uefi_watchdog = {mac["uefi_watchdog"]}',
@@ -195,7 +198,7 @@ def cmd_config(args: argparse.Namespace) -> int:
         print(
             f"VALID: serial={res['identity']['serial_number']} ecid={res['identity']['unique_chip_id']} "
             f"mac={res['identity']['wifi_mac_hex']} ram={res['hardware']['ram_gb']}G "
-            f"args_bytes={res['macos']['kernel_args_bytes']}/999 mode={res['storage']['mode']}"
+            f"args_bytes={res['macos']['kernel_args_bytes']}/999 page_size={res['macos']['page_size']} mode={res['storage']['mode']}"
         )
         return 0
 
@@ -280,6 +283,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             base_gpuaddon=args.base_gpuaddon,
             base_trustcache=args.base_trustcache,
             gpu_backend=args.gpu_backend,
+            page_size=resolved["macos"]["page_size"],
             dry_run=args.dry_run,
         )
 

@@ -21,7 +21,8 @@ Target OS build: **macOS 27.3 (`26C5035r`, XNU 12377)** paired with **Debian Lin
 | **Boot & Storage** | Persistent `macos` partition (`SHNGROOT` v2 + APFS Data) | ✅ Verified (Installed) | Protected dual/tri-boot layout (`NativeUfs` / `ShengUfs` `RootLayout.h` -> `macos`) |
 | **Boot & Storage** | System Settings -> Storage reporting (`Storage.appex`) | ✅ Verified (Installed) | 8 arm64e slice fixups in `board.override.toml` / `patches/board/01-board-storage-appex.patch` (rebased on `989cd27e`) |
 | **Build Pipeline** | Zero-macOS / Zero-Xcode Linux `SHNGROOT` v2 rootfs | ✅ Verified | `blacktop/ipsw` (`ipsw fw aea`) + pure-Python `udif.py` + `lzfse` + Linux ELF `VerifiedRoot` |
-| **Build Pipeline** | Zero-macOS Linux GPU / Metal / Audio / XNU / UEFI build | ✅ Verified | `cctools-port 1030.6.3-ld64-956.6` + `lld-24` + `sign_macho_4k.py` + `toolchain` wrappers |
+| **Build Pipeline** | Zero-macOS Linux GPU / Metal / Audio / XNU / UEFI build | ✅ Verified | `cctools-port 1030.6.3-ld64-956.6` + `lld-24` + `sign_macho.py` (16 KiB default, 4 KiB shim) + `toolchain` wrappers |
+| **Kernel Page Size** | 16 KiB CPU / 4 KiB GPU hybrid (`sheng_macos_defconfig`) | ✅ Upstream Default (`989cd27e`) | `CONFIG_XNU_ARM64_16K_PAGES=y`, `CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`, `pageSize=14` (UFS LBA & `ArmSmmu4K` stay `4096` B) |
 | **Memory** | 12 GiB LPDDR5x SKU (`0x280000000` owned window) | ✅ Verified (Installed) | `configs/profiles/ram-12g.toml`, `kern.maxvnodes = 163840`, optional `ShengInitrd` |
 | **Memory** | 8 GiB & 16 GiB LPDDR5x SKUs | 🟡 Community / Opt-In | Parameterized in `ram-8g.toml` (`78848` vnodes) & `ram-16g.toml` (`0x340000000` within `13 GiB` DarwinBoot ceiling); awaiting per-SKU unit feedback |
 | **Input** | Open-source UEFI Magnetic Keyboard Cover (`ShengCoverKeyboardDxe`) | ✅ Verified (Installed) | Polled 1 MHz GENI I2C9 (`QUP2 SE1`), `/EFI/UniXNU/MCU_Upgrade.bin`, multi-instance `ConIn`, macOS handoff `stage=7 err=0 i2c_fail=0` |

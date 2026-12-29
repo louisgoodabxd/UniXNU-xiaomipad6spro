@@ -17,7 +17,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tooling.common import REPO_ROOT, RepoError, write_text_lf
-from tooling.linux.sign_macho_4k import sign_macho_4k
+from tooling.linux.sign_macho import DEFAULT_PAGE_SIZE, resolve_page_size, sign_macho
 
 
 NGPUADD2_MAGIC = b"NGPUADD2"
@@ -102,8 +102,10 @@ def build_gpu_and_audio(
     base_gpuaddon: Path | None = None,
     base_trustcache: Path | None = None,
     gpu_backend: str = "native",
+    page_size: int = DEFAULT_PAGE_SIZE,
     dry_run: bool = False,
 ) -> dict[str, Path | str]:
+    page_bytes, _ = resolve_page_size(page_size)
     workdir = Path(workdir)
     out_dir = workdir / "gpu-out"
     llvm_bin = Path(os.environ.get("USER_LLVM_BIN", "/usr/lib/llvm-22/bin"))
@@ -114,6 +116,7 @@ def build_gpu_and_audio(
         return {
             "status": "dry-run",
             "gpu_backend": gpu_backend,
+            "page_size": str(page_bytes),
             "meson_cross": render_meson_cross_file(darwin_cc=darwin_cc, darwin_cxx=darwin_cxx, llvm_bin=llvm_bin, macos_sdk=macos_sdk),
             "out_dir": str(out_dir),
         }
@@ -124,9 +127,9 @@ def build_gpu_and_audio(
             raise RepoError(f"Mainline NativeMetal builder missing at {native_script}; update UniXNU core pin or pass --gpu-backend m2v")
         out_dir.mkdir(parents=True, exist_ok=True)
         out_bundle = out_dir / "NativeAdrenoMetal.bundle"
-        env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="27.0", UNIXNU_MACOS_SDKROOT=str(macos_sdk), UNIXNU_PAGE_SIZE="4096")
-        subprocess.run([sys.executable, str(native_script), "--target", "macos27", "--pagesize", "4096", "--out", str(out_bundle)], cwd=unixnu_core, env=env, check=True)
-        return {"status": "ok", "gpu_backend": "native", "out_dir": out_dir, "bundle": out_bundle}
+        env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="27.0", UNIXNU_MACOS_SDKROOT=str(macos_sdk), UNIXNU_PAGE_SIZE=str(page_bytes))
+        subprocess.run([sys.executable, str(native_script), "--target", "macos27", "--pagesize", str(page_bytes), "--out", str(out_bundle)], cwd=unixnu_core, env=env, check=True)
+        return {"status": "ok", "gpu_backend": "native", "page_size": str(page_bytes), "out_dir": out_dir, "bundle": out_bundle}
 
     out_dir.mkdir(parents=True, exist_ok=True)
     cross_file = workdir / "mesa-macos27.cross"
@@ -154,7 +157,7 @@ def build_gpu_and_audio(
     shutil.copyfile(mesa_bld / "src/freedreno/vulkan/libvulkan_freedreno.dylib", turnip_dylib)
     subprocess.run([str(llvm_bin / "llvm-strip"), "-x", str(turnip_dylib)], check=True)
     subprocess.run([sys.executable, str(unixnu_core / "scripts/macho-self-bind-weak-imports.py"), str(turnip_dylib)], check=True)
-    signed_turnip, vulkan_cdhash = sign_macho_4k(turnip_dylib.read_bytes(), "org.blu-sharky.turnip")
+    signed_turnip, vulkan_cdhash = sign_macho(turnip_dylib.read_bytes(), "org.blu-sharky.turnip", page_size=page_bytes)
     turnip_dylib.write_bytes(signed_turnip)
 
     # Rust bridge + NativeAdrenoMetal
@@ -204,7 +207,7 @@ def build_gpu_and_audio(
     metal_bin = out_dir / "NativeAdrenoMetal"
     shutil.copyfile(metal_unstripped, metal_bin)
     subprocess.run([str(llvm_bin / "llvm-strip"), "-x", str(metal_bin)], check=True)
-    signed_metal, metal_cdhash = sign_macho_4k(metal_bin.read_bytes(), "org.blu-sharky.NativeAdrenoMetal")
+    signed_metal, metal_cdhash = sign_macho(metal_bin.read_bytes(), "org.blu-sharky.NativeAdrenoMetal", page_size=page_bytes)
     metal_bin.write_bytes(signed_metal)
 
     # ShengAudio HAL driver
@@ -222,7 +225,7 @@ def build_gpu_and_audio(
         str(device_dir / "hal/ShengAudioPlugIn.c"), "-o", str(audio_bin),
     ], check=True)
     subprocess.run([str(llvm_bin / "llvm-strip"), "-x", str(audio_bin)], check=True)
-    signed_audio, audio_cdhash = sign_macho_4k(audio_bin.read_bytes(), "org.unixnu.sheng.audio")
+    signed_audio, audio_cdhash = sign_macho(audio_bin.read_bytes(), "org.unixnu.sheng.audio", page_size=page_bytes)
     audio_bin.write_bytes(signed_audio)
 
     # Optionally update existing gpuaddon + trustcache preserving untouched entries
@@ -258,6 +261,11 @@ def build_gpu_and_audio(
 
 
 def main(argv: list[str] | None = None) -> int:
+    env_ps_raw = os.environ.get("UNIXNU_PAGE_SIZE", str(DEFAULT_PAGE_SIZE))
+    try:
+        env_ps = int(env_ps_raw)
+    except ValueError:
+        env_ps = None
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--unixnu", type=Path, required=True)
     ap.add_argument("--device", type=Path, required=True)
@@ -266,8 +274,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base-gpuaddon", type=Path, default=None)
     ap.add_argument("--base-trustcache", type=Path, default=None)
     ap.add_argument("--gpu-backend", choices=["native", "m2v"], default="native", help="GPU backend: mainline NativeMetal or deprecated metal2vulkan")
+    ap.add_argument("--pagesize", type=int, choices=[16384, 4096], default=env_ps if env_ps in (4096, 16384) else None, help="Mach-O signing page size (default: UNIXNU_PAGE_SIZE or 16384)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
+    if args.pagesize is None:
+        ap.error(f"Invalid UNIXNU_PAGE_SIZE={env_ps_raw!r}; expected 16384 or 4096")
     res = build_gpu_and_audio(
         unixnu_core=args.unixnu,
         device_dir=args.device,
@@ -276,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         base_gpuaddon=args.base_gpuaddon,
         base_trustcache=args.base_trustcache,
         gpu_backend=args.gpu_backend,
+        page_size=args.pagesize,
         dry_run=args.dry_run,
     )
     print(res)

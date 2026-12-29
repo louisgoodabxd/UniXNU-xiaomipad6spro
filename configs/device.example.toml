@@ -78,6 +78,11 @@ show_install_entry = false
 
 [macos]
 os_profile = "macos-27.3-26C5035r"
+# CPU/kernel and Mach-O signing page size in bytes:
+#   16384 = upstream default 16K CPU / 4K GPU hybrid (sheng_macos_defconfig; CS hash cache off)
+#   4096  = legacy 4K kernel profile (sheng_macos_4k_defconfig; CS hash cache on)
+# Note: UFS LUN 0 hardware block size (`storage.lba_bytes`) and GPU SMMU (`ArmSmmu4K`) stay 4096 B.
+page_size = 16384
 # Camera scaffolding mode: 0 = disabled (recommended daily), 1/2 = opt-in MMCX/CCI probe.
 camera_mode = 0
 # Opt-in WCN7850 AWDL TX micro-probe sysctl (`machdep.sheng_awdl_probe`): false = zero overhead.

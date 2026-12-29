@@ -12,7 +12,7 @@
 本仓库基于高工程规范，将小米平板 6S Pro (`sheng`) 的全部硬件实测成果整理为干净、可复现、可参数化定制的 `BSD-2-Clause-Patent` 开源代码库：
 
 1. **100% 脱离 macOS / 脱离 Xcode 的纯 Linux 构建流（[`tooling/linux/`](tooling/linux)）**  
-   可在标准 glibc Linux（`x86_64` 或 `aarch64`）上完整编出 ~16.4 GiB `SHNGROOT` v2 `userdata-root.img`（`blacktop/ipsw` Linux 解密 `.dmg.aea` + 纯 Python `udif.py` + 原生 Linux ELF `VerifiedRoot`）、Adreno 740 GPU 栈（Mesa Turnip + Rust `metal2vulkan` + `NativeAdrenoMetal.bundle` + 纯 Python 4 KiB Mach-O 签名器 `sign_macho_4k.py`）、`ShengAudio.driver`、XNU 12377 内核（`cctools-port 1030.6.3-ld64-956.6`）、EDK II `SILICIUM_UEFI.fd`、裸金属预引导选择器与三系统 `boot.img`（并如实透明说明唯二外部输入：`MacOSX.sdk` 与约 20 MiB 可复用 APFS Data 种子 `scratch-data.img`）。
+   可在标准 glibc Linux（`x86_64` 或 `aarch64`）上完整编出 ~16.4 GiB `SHNGROOT` v2 `userdata-root.img`（`blacktop/ipsw` Linux 解密 `.dmg.aea` + 纯 Python `udif.py` + 原生 Linux ELF `VerifiedRoot`）、默认 16 KiB CPU / 4 KiB GPU 混合页 XNU 12377 内核（`sheng_macos_defconfig`，`CONFIG_XNU_ARM64_16K_PAGES=y`，`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`，`cctools-port 1030.6.3-ld64-956.6`）、Adreno 740 GPU 栈（主线 `NativeMetal @ 46e522aa` 或可选 `m2v`，搭配纯 Python 16 KiB/4 KiB Mach-O 签名器 `sign_macho.py`）、`ShengAudio.driver`、EDK II `SILICIUM_UEFI.fd`、裸金属预引导选择器与三系统 `boot.img`（UFS `lba_bytes` 与 `ArmSmmu4K` 保持 4096 B；并如实透明说明唯二外部输入：`MacOSX.sdk` 与约 20 MiB 可复用 APFS Data 种子 `scratch-data.img`）。
 2. **编译期与命令行参数化设备身份（[`configs/device.example.toml`](configs/device.example.toml), `./sheng-build`）**  
    无需任何硬编码真机数据，编译或重签 ADT 时即可一键生成或自定义每台平板独立的 `serial_number`（序列号）、`unique_chip_id`（ECID）、`mlb_serial`、`platform_uuid`、**按 `ShengEthernet.cpp` 完全一致的 FNV-1a 算法自动推导 `mac-address-wifi0`**（消除 `libMobileGestalt` 每请求 5 秒卡死）、`8/12/16 GiB` 内存档位、`single/dualboot/triboot` GPT 分区几何校验、自定义 BMP 启动 Logo 与菜单样式。
 3. **实机持久化三系统冷启动 + 统一图形化启动菜单（`boot_a`）**  

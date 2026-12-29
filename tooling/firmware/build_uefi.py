@@ -109,7 +109,7 @@ def build_uefi(
         object=[],
         target=None,
         local_module=[],
-        defconfig="sheng_macos_defconfig",
+        defconfig=resolved["macos"]["defconfig"],
     )
     for k in LOCAL_KINDS:
         setattr(args, f"local_{k}", None)

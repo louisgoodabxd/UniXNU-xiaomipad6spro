@@ -12,7 +12,7 @@
 This repository packages the complete, hardware-verified Xiaomi Pad 6S Pro (`sheng`) bringup stack into a reproducible, clean-room `BSD-2-Clause-Patent` engineering repository:
 
 1. **100% Zero-macOS / Zero-Xcode Build Pipeline (`tooling/linux/`)**  
-   Build the ~16.4 GiB `SHNGROOT` v2 `userdata-root.img` (via `blacktop/ipsw` Linux AEA decryption + pure-Python `udif.py` + native ELF `VerifiedRoot`), Adreno 740 GPU stack (Mesa Turnip + Rust `metal2vulkan` + `NativeAdrenoMetal.bundle` with pure-Python 4 KiB Mach-O ad-hoc signer `sign_macho_4k.py`), `ShengAudio.driver`, XNU 12377 (`cctools-port 1030.6.3-ld64-956.6`), EDK II `SILICIUM_UEFI.fd`, bare-metal selector, and combined 3-OS `boot.img` **entirely on glibc Linux (`x86_64` or `aarch64`)** — with transparent documentation of the only two external Apple inputs (`MacOSX.sdk` and a reusable ~20 MiB APFS Data seed).
+   Build the ~16.4 GiB `SHNGROOT` v2 `userdata-root.img` (via `blacktop/ipsw` Linux AEA decryption + pure-Python `udif.py` + native ELF `VerifiedRoot`), 16 KiB CPU / 4 KiB GPU hybrid XNU 12377 (`sheng_macos_defconfig`, `CONFIG_XNU_ARM64_16K_PAGES=y`, `CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`, `cctools-port 1030.6.3-ld64-956.6`), Adreno 740 GPU stack (`NativeMetal @ 46e522aa` or legacy `m2v` with pure-Python 16 KiB/4 KiB Mach-O ad-hoc signer `sign_macho.py`), `ShengAudio.driver`, EDK II `SILICIUM_UEFI.fd`, bare-metal selector, and combined 3-OS `boot.img` **entirely on glibc Linux (`x86_64` or `aarch64`)** — with transparent documentation of the only two external Apple inputs (`MacOSX.sdk` and a reusable ~20 MiB APFS Data seed).
 2. **Compile-Time & CLI Parameterizable Identity / Hardware (`configs/device.example.toml`, `./sheng-build`)**  
    Instead of hardcoding one tablet's identity into committed files, generate or inject per-tablet `serial_number`, `unique_chip_id` (ECID), `mlb_serial`, `platform_uuid`, **auto-derived FNV-1a `mac-address-wifi0` matching `ShengEthernet.cpp`** (eliminating 5-second `libMobileGestalt` stalls), `8/12/16 GiB` RAM tier presets, GPT LBA bounds (`single` / `dualboot` / `triboot`), custom splash logo, and boot-menu tag style at build time — or re-stamp an existing `kernel.macho.adt` without relinking XNU.
 3. **Hardware-Verified Persistent 3-OS Cold Boot (`boot_a`)**  
@@ -146,7 +146,7 @@ We document every remaining subsystem openly and technically — no hand-waving:
 ├── tooling/
 │   ├── adt/                # Pure-Python Apple Device Tree binary codec & FNV-1a MAC matcher
 │   ├── config/             # Compile-time profile resolver, boot-arg (<1000B) & GPT bounds validator
-│   ├── linux/              # Zero-Xcode Linux host check, toolchain script, sign_macho_4k.py, rootfs/GPU/kernel builders
+│   ├── linux/              # Zero-Xcode Linux host check, toolchain script, sign_macho.py (16K/4K), rootfs/GPU/kernel builders
 │   ├── firmware/           # Parameterized UEFI patcher, FVMAIN verifier, tri-boot packer, ESP stager
 │   ├── verify/             # 7-gate automated verifier
 │   ├── flash/              # Guarded fastboot controller (RAM-boot gate, boot_a allowlist)

@@ -56,13 +56,13 @@ Then pure-Python `udif.py` + `lzfse` materialize the raw `OS`, `SystemOS`, and `
 
 ### 3.3 Userspace GPU & Audio (`NativeMetal` mainline; legacy `m2v` archived)
 
-`tooling/linux/build_gpu_addon.py` defaults to `--gpu-backend native`, delegating directly to `UniXNU/scripts/build-native-metal-plugin.py` (`UniXNU/NativeMetal @ 46e522aa`, direct `AIR -> NIR -> ir3 -> PM4`, `--pagesize 4096`). For historical fallback (`--gpu-backend m2v`), it also retains the legacy Mesa Turnip / `metal2vulkan` pipeline using archived `patches/legacy/adreno-mesa/` and `patches/legacy/adreno-metal/`.
+`tooling/linux/build_gpu_addon.py` defaults to `--gpu-backend native`, delegating directly to `UniXNU/scripts/build-native-metal-plugin.py` (`UniXNU/NativeMetal @ 46e522aa`, direct `AIR -> NIR -> ir3 -> PM4`, default `--pagesize 16384` matching the upstream 16K CPU / 4K GPU hybrid `sheng_macos_defconfig`; pass `--pagesize 4096` for legacy `sheng_macos_4k_defconfig`). For historical fallback (`--gpu-backend m2v`), it also retains the legacy Mesa Turnip / `metal2vulkan` pipeline using archived `patches/legacy/adreno-mesa/` and `patches/legacy/adreno-metal/`.
 
-Every binary is ad-hoc signed natively on Linux via [`tooling/linux/sign_macho_4k.py`](../tooling/linux/sign_macho_4k.py) (`CS_ADHOC`, 4 KiB page shift `12`, CodeDirectory `0x20400`), packed into `NGPUADD2`, and its 40-char CDHashes are appended to `kernel.macho.trustcache`.
+Every binary is ad-hoc signed natively on Linux via [`tooling/linux/sign_macho.py`](../tooling/linux/sign_macho.py) (`CS_ADHOC`, default 16 KiB page shift `14`, CodeDirectory `0x20400`; legacy 4 KiB wrapper retained at `sign_macho_4k.py`), packed into `NGPUADD2`, and its 40-char CDHashes are appended to `kernel.macho.trustcache`.
 
 ### 3.4 XNU Kernel & Incremental Relink
 
-`tooling/linux/build_kernel.py` compiles and links XNU 12377 using `$CLT_PREFIX/bin/ld` (`ld64-956.6`), and **ALWAYS** runs `seal-source-crypto-kernel.py` **twice**:
+`tooling/linux/build_kernel.py` defaults to `sheng_macos_defconfig` (`CONFIG_XNU_ARM64_16K_PAGES=y`, `CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`, `XNU_ARM64_16K_PAGES=1`, `XNU_NATIVE_CS_HASH_CACHE=0`, `UNIXNU_PAGE_SIZE=16384`; GPU SMMU `ArmSmmu4K` and UFS LBA stay `4096` B). Pass `--page-size 4096` to switch to `sheng_macos_4k_defconfig`. It compiles and links XNU 12377 using `$CLT_PREFIX/bin/ld` (`ld64-956.6`), and **ALWAYS** runs `seal-source-crypto-kernel.py` **twice**:
 1. Once immediately after XNU link (`mach.development.bcm2837.unstripped`)
 2. Once again after prelink (`kernel.macho`)
 
@@ -83,5 +83,5 @@ Skipping either seal triggers a `corecrypto` POST panic at boot.
 | `undeclared '__builtin_xnu_type_summary'` | Used distro Clang for XNU | Export `CROSS_CLANG=$UNIXNU_TOOLCHAIN/llvm/bin/clang` |
 | `corecrypto` POST panic on boot | Missed a crypto seal pass | Run `seal-source-crypto-kernel.py` after BOTH XNU link AND prelink |
 | `WindowServer` `EXC_ARM_PAC_FAIL` | Missing `rust-pac-rewrite.py` or `-Wl,-map` | Build with `lld-24 -Wl,-map` and run `rust-pac-rewrite.py` |
-| AMFI `Code Signature Invalid` | 16 KiB pages or stale `trustcache` | Re-sign via `sign_macho_4k.py` (`4 KiB`) and append CDHashes to `trustcache` |
+| AMFI `Code Signature Invalid` | Signing page size mismatch (e.g. 4 KiB binary on 16 KiB kernel) or stale `trustcache` | Re-sign via `sign_macho.py --pagesize 16384` (or `4096` for `sheng_macos_4k_defconfig`) and append CDHashes to `trustcache` |
 | `ipsw fw aea` cross-FS rename error | Extracted `.aea` into `/tmp` on tmpfs | Always extract into workspace on same filesystem |

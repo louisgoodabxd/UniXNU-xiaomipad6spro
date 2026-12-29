@@ -34,6 +34,9 @@ def build_kernel_env(resolved: dict, toolchain: Path, macos_sdk: Path) -> dict[s
         "UNIXNU_XNU_TARGET": "macosx",
         "UNIXNU_IPSW_BUILD": "26C5035r",
         "UNIXNU_MACOS_SDKROOT": str(macos_sdk),
+        "UNIXNU_PAGE_SIZE": str(resolved["macos"]["page_size"]),
+        "XNU_ARM64_16K_PAGES": "1" if resolved["macos"]["xnu_arm64_16k_pages"] else "0",
+        "XNU_NATIVE_CS_HASH_CACHE": "1" if resolved["macos"]["xnu_native_cs_hash_cache"] else "0",
         "UNIXNU_UNIQUE_CHIP_ID": resolved["identity"]["unique_chip_id"],
         "CCC_OVERRIDE_OPTIONS": "# +-Wno-missing-designated-field-initializers +-Wno-unused-but-set-global",
     })
@@ -99,6 +102,7 @@ def build_kernel(
     resolved = resolved if resolved is not None else resolve_profile(config_path=config_path)
     env = build_kernel_env(resolved, toolchain, macos_sdk)
     os_id = "macos-27"
+    defconfig = resolved["macos"]["defconfig"]
 
     if dry_run:
         return {
@@ -107,16 +111,22 @@ def build_kernel(
             "unique_chip_id": resolved["identity"]["unique_chip_id"],
             "wifi_mac": resolved["identity"]["wifi_mac_hex"],
             "ram_gb": str(resolved["hardware"]["ram_gb"]),
+            "page_size": str(resolved["macos"]["page_size"]),
+            "defconfig": defconfig,
+            "xnu_arm64_16k_pages": env["XNU_ARM64_16K_PAGES"],
+            "xnu_native_cs_hash_cache": env["XNU_NATIVE_CS_HASH_CACHE"],
             "kernel_args_bytes": str(resolved["macos"]["kernel_args_bytes"]),
         }
 
     if relink_only:
         incremental_relink_and_seal(unixnu_core, toolchain / "CommandLineTools/usr")
     else:
+        subprocess.run(["./unixnu", "defconfig", defconfig, "-D", str(device_dir), "--os", os_id], cwd=unixnu_core, env=env, check=True)
         subprocess.run(["./unixnu", "build", "kernel", "-D", str(device_dir), "--os", os_id], cwd=unixnu_core, env=env, check=True)
 
     # Seal #2: prelinked kernel.macho
-    kmacho = unixnu_core / f"out/sheng/{resolved['macos']['os_profile']}/sheng_macos/Payloads/kernel.macho"
+    work_variant = defconfig.removesuffix("_defconfig")
+    kmacho = unixnu_core / f"out/sheng/{resolved['macos']['os_profile']}/{work_variant}/Payloads/kernel.macho"
     if kmacho.is_file():
         subprocess.run([sys.executable, str(unixnu_core / "scripts/seal-source-crypto-kernel.py"), str(kmacho)], cwd=unixnu_core, env=env, check=True)
 

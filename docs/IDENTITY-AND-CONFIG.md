@@ -39,6 +39,7 @@ Setting `wifi_mac = "auto"` in `device.local.toml` (the default) computes this *
 | `[bootmenu] enable_cover_keyboard` | `true` | Includes open-source `ShengCoverKeyboardDxe` (`WN8030`) in `FVMAIN`. |
 | `[bootmenu] boot_splash` / `logo_bmp` | `true` / `""` | Draws pure-black centered BMP splash and silences SEC/DXE/DarwinBoot verbose console text. |
 | `[macos] camera_mode` | `0` | `0` = off (daily); `1`/`2` = appends `sheng-camera=1|2` and stages optional camera probe. |
+| `[macos] page_size` | `16384` (`4096`) | `16384` selects upstream 16K CPU / 4K GPU hybrid `sheng_macos_defconfig` (`XNU_ARM64_16K_PAGES=1`, `XNU_NATIVE_CS_HASH_CACHE=0`); `4096` selects legacy `sheng_macos_4k_defconfig`. Hardware UFS `lba_bytes` stays `4096`. |
 | `[macos] awdl_probe` | `false` | `true` applies `patches/optional/awdl-probe/` (`machdep.sheng_awdl_probe`). |
 | `[macos] platform_sleep` | `false` | Kept `false` by default (prevents DarkWake fastboot reset loops). |
 

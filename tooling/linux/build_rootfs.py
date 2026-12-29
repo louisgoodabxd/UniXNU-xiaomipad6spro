@@ -53,9 +53,10 @@ def build_rootfs(
     st = resolved["storage"]
     cap = (st["macos_last_lba"] - st["macos_first_lba"] + 1) * st["lba_bytes"]
     os_id = "macos-27"
+    defconfig = resolved["macos"]["defconfig"]
 
     if dry_run:
-        print(f"[dry-run] cd {unixnu_core} && ./unixnu defconfig sheng_macos_defconfig -D {device_dir} --os {os_id}")
+        print(f"[dry-run] cd {unixnu_core} && ./unixnu defconfig {defconfig} -D {device_dir} --os {os_id}")
         print(f"[dry-run] ./unixnu fetch --os {os_id}")
         print(f"[dry-run] ./unixnu build userdata --os {os_id} --dry-run (cap={cap} B, part={st['macos_part_label']})")
         return None
@@ -66,7 +67,7 @@ def build_rootfs(
     from unixnu.ipsw import Ipsw  # type: ignore
     from unixnu.userdata import disk_blocks, image_size  # type: ignore
 
-    subprocess.run(["./unixnu", "defconfig", "sheng_macos_defconfig", "-D", str(device_dir), "--os", os_id], cwd=unixnu_core, check=True)
+    subprocess.run(["./unixnu", "defconfig", defconfig, "-D", str(device_dir), "--os", os_id], cwd=unixnu_core, check=True)
     subprocess.run(["./unixnu", "fetch", "--os", os_id], cwd=unixnu_core, check=True)
 
     ctx = Context(parser().parse_args(["build", "userdata", "-D", str(device_dir), "--os", os_id]))

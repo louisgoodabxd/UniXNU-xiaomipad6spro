@@ -185,6 +185,7 @@ def apply_cli_overrides(cfg: dict[str, Any], overrides: dict[str, Any] | None) -
         "logo_bmp": ("bootmenu", "logo_bmp"),
         "enable_cover_keyboard": ("bootmenu", "enable_cover_keyboard"),
         "boot_splash": ("bootmenu", "boot_splash"),
+        "page_size": ("macos", "page_size"),
         "camera_mode": ("macos", "camera_mode"),
         "awdl_probe": ("macos", "awdl_probe"),
         "uefi_watchdog": ("macos", "uefi_watchdog"),
@@ -359,6 +360,12 @@ def resolve_profile(
         raise RepoError(f"bootmenu.timeout must be 0..300, got {timeout}")
 
     macos_cfg = cfg["macos"]
+    page_size = int(macos_cfg.get("page_size", 16384))
+    if page_size not in (4096, 16384):
+        raise RepoError(f"macos.page_size must be 16384 or 4096, got {page_size}")
+    defconfig = "sheng_macos_defconfig" if page_size == 16384 else "sheng_macos_4k_defconfig"
+    xnu_16k = page_size == 16384
+    xnu_cs_hash_cache = not xnu_16k
     if bool(macos_cfg.get("awdl_probe", False)):
         warnings.append("macos.awdl_probe is superseded by upstream UniXNU-sheng awdl=1 (WifiAwdl.cpp).")
     kernel_args = _build_kernel_args(macos_cfg)
@@ -420,6 +427,10 @@ def resolve_profile(
         },
         "macos": {
             "os_profile": str(macos_cfg.get("os_profile", "macos-27.3-26C5035r")),
+            "page_size": page_size,
+            "defconfig": defconfig,
+            "xnu_arm64_16k_pages": xnu_16k,
+            "xnu_native_cs_hash_cache": xnu_cs_hash_cache,
             "camera_mode": int(macos_cfg.get("camera_mode", 0)),
             "awdl_probe": bool(macos_cfg.get("awdl_probe", False)),
             "uefi_watchdog": int(macos_cfg.get("uefi_watchdog", 1)),
@@ -456,6 +467,9 @@ def render_board_override_toml(resolved: dict[str, Any]) -> str:
         f"first_lba = {st['macos_first_lba']}",
         f"last_lba = {st['macos_last_lba']}",
         f"lba_bytes = {st['lba_bytes']}",
+        "",
+        f'[os_overrides."{profile}".kernel]',
+        f'defconfig = {format_toml_value(mac["defconfig"])}',
         "",
         f'[os_overrides."{profile}".payload]',
         "timeout = 1",
@@ -623,6 +637,11 @@ def render_build_env(resolved: dict[str, Any]) -> str:
     return "\n".join([
         "# SPDX-License-Identifier: BSD-2-Clause-Patent",
         f'export SHENG_OS_PROFILE="{mac["os_profile"]}"',
+        f'export SHENG_PAGE_SIZE="{mac["page_size"]}"',
+        f'export UNIXNU_PAGE_SIZE="{mac["page_size"]}"',
+        f'export SHENG_DEFCONFIG="{mac["defconfig"]}"',
+        f'export XNU_ARM64_16K_PAGES="{1 if mac["xnu_arm64_16k_pages"] else 0}"',
+        f'export XNU_NATIVE_CS_HASH_CACHE="{1 if mac["xnu_native_cs_hash_cache"] else 0}"',
         f'export UNIXNU_UNIQUE_CHIP_ID="{ident["unique_chip_id"]}"',
         f'export SHENG_SERIAL_NUMBER="{ident["serial_number"]}"',
         f'export SHENG_WIFI_MAC="{ident["wifi_mac_hex"]}"',

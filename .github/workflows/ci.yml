@@ -7,8 +7,8 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      build_4k:
-        description: Build and upload the 4 KiB selector/signing artifacts
+      build_16k:
+        description: Build and upload the 16 KiB selector/signing artifacts
         required: false
         default: true
         type: boolean
@@ -117,6 +117,68 @@ jobs:
           done
           git -C _upstream_ci/UniXNU-sheng apply --check --whitespace=error "$PWD/patches/optional/lid-cover-gate/01-lid-hall-cover-gate.patch"
           git -C _upstream_ci/UniXNU/drivers/NativeMetal apply --check --whitespace=error "$PWD/patches/optional/native-metal/0001-air-cache-skip-sync-fsync.patch"
+
+      - name: Verify upstream 16 KiB CPU / 4 KiB GPU hybrid contract
+        run: |
+          python3 - <<'EOF'
+          import pathlib, sys, tempfile
+          from types import SimpleNamespace
+
+          sys.path.insert(0, ".")
+          sys.path.insert(0, "_upstream_ci/UniXNU/scripts")
+          from unixnu import config, kernel
+          from tooling.config.resolve_profile import resolve_profile
+          from tooling.linux.build_gpu_addon import build_gpu_and_audio
+          from tooling.linux.build_kernel import build_kernel
+
+          core = pathlib.Path("_upstream_ci/UniXNU")
+          sheng = pathlib.Path("_upstream_ci/UniXNU-sheng")
+          defcfg_16k = sheng / "configs/sheng_macos_defconfig"
+          defcfg_4k = sheng / "configs/sheng_macos_4k_defconfig"
+          txt_16k = defcfg_16k.read_text(encoding="utf-8")
+          txt_4k = defcfg_4k.read_text(encoding="utf-8")
+          assert "CONFIG_XNU_ARM64_16K_PAGES=y" in txt_16k
+          assert "CONFIG_XNU_NATIVE_CS_HASH_CACHE=n" in txt_16k
+          assert "CONFIG_XNU_ARM64_16K_PAGES=n" in txt_4k
+          assert "CONFIG_XNU_NATIVE_CS_HASH_CACHE=y" in txt_4k
+          assert (core / "patches/xnu-12377/arm64-bcm2837-16k-option.patch").is_file()
+
+          for path, exp_page, exp_16k, exp_cache in (
+              (defcfg_16k, 16384, "1", "0"),
+              (defcfg_4k, 4096, "0", "1"),
+          ):
+              parsed = config.parse_config(path.read_text(encoding="utf-8"))
+              ctx = SimpleNamespace(
+                  config_path=path,
+                  config=parsed,
+                  config_name=path.name,
+                  device=sheng,
+                  board={},
+                  need_config=lambda p=parsed: p,
+              )
+              assert config.active_page_size(ctx) == exp_page, f"{path.name}: unexpected active_page_size"
+              env = kernel.xnu_env(ctx)
+              assert env["XNU_ARM64_16K_PAGES"] == exp_16k
+              assert env["XNU_NATIVE_CS_HASH_CACHE"] == exp_cache
+
+          res = resolve_profile()
+          assert res["macos"]["page_size"] == 16384
+          assert res["macos"]["defconfig"] == "sheng_macos_defconfig"
+          assert res["storage"]["lba_bytes"] == 4096
+          with tempfile.TemporaryDirectory() as td:
+              t = pathlib.Path(td)
+              k_dry = build_kernel(
+                  unixnu_core=core, device_dir=sheng, toolchain=t, macos_sdk=t, uefi_dir=t,
+                  data_ramdisk=t / "data.img", gpu_addon=t / "gpu", trust_cache=t / "tc",
+                  resolved=res, dry_run=True,
+              )
+              g_dry = build_gpu_and_audio(unixnu_core=core, device_dir=sheng, workdir=t, macos_sdk=t, dry_run=True)
+              assert k_dry["page_size"] == "16384" and k_dry["defconfig"] == "sheng_macos_defconfig"
+              assert k_dry["xnu_arm64_16k_pages"] == "1" and k_dry["xnu_native_cs_hash_cache"] == "0"
+              assert g_dry["page_size"] == "16384"
+          print("PASS upstream 16K contract: sheng_macos_defconfig=16384 (CS cache off), sheng_macos_4k_defconfig=4096 (CS cache on)")
+          EOF
+          (cd _upstream_ci/UniXNU && python3 -m unittest discover -s tests/build -p test_hybrid_16k_and_ci.py -v)
 
       - name: Test patchers idempotently across 8 / 12 / 16 GiB RAM profiles
         run: |
@@ -250,8 +312,8 @@ jobs:
           git -C _upstream_ci/UniXNU-sheng checkout -q -- package/LidClamshell.h package/KeyboardProbe.cpp package/tests/lid_clamshell_host.c
           PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 _upstream_ci/UniXNU-sheng/scripts/check-lid-clamshell-host.py
 
-  build-4k:
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_4k)
+  build-16k:
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_16k)
     runs-on: ubuntu-latest
     needs: [verify, upstream-integration]
     steps:
@@ -265,31 +327,49 @@ jobs:
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::Retries=3 build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
           fi
 
-      - name: Resolve 4 KiB device profile (8 / 12 / 16 GiB)
+      - name: Resolve 16 KiB device profile (8 / 12 / 16 GiB)
         run: |
           ./sheng-build config validate
           ./sheng-build config resolve --ram-gb 12 --out-dir out/resolved-12g
           ./sheng-build config resolve --ram-gb 16 --out-dir out/resolved-16g
-          test "$(python3 -c 'import tomllib; print(tomllib.load(open("configs/device.example.toml", "rb"))["storage"]["lba_bytes"])')" = 4096
+          python3 - <<'EOF'
+          import pathlib, tomllib
+          ex = tomllib.loads(pathlib.Path("configs/device.example.toml").read_text(encoding="utf-8"))
+          assert ex["macos"]["page_size"] == 16384
+          assert ex["storage"]["lba_bytes"] == 4096
+          benv = pathlib.Path("out/resolved-12g/build.env").read_text(encoding="utf-8")
+          assert 'export UNIXNU_PAGE_SIZE="16384"' in benv
+          assert 'export SHENG_DEFCONFIG="sheng_macos_defconfig"' in benv
+          assert 'export XNU_ARM64_16K_PAGES="1"' in benv
+          assert 'export XNU_NATIVE_CS_HASH_CACHE="0"' in benv
+          bo = tomllib.loads(pathlib.Path("out/resolved-12g/board.override.toml").read_text(encoding="utf-8"))
+          assert bo["os_overrides"]["macos-27.3-26C5035r"]["kernel"]["defconfig"] == "sheng_macos_defconfig"
+          print("PASS resolved 16 KiB profile with 4096 B UFS LBA")
+          EOF
 
-      - name: Build selector and verify 4 KiB Mach-O signer
+      - name: Build selector and verify 16 KiB + legacy 4 KiB Mach-O signers
         run: |
           make -C firmware/selector clean all SHENG_MENU_FIRST=0
           cp firmware/selector/build/selector.bin out/selector-default.bin
           make -C firmware/selector clean all SHENG_MENU_FIRST=1
           cp firmware/selector/build/selector.bin out/selector-menu-first.bin
           make -C firmware/selector clean all SHENG_MENU_FIRST=0
-          python3 -m unittest tests.test_sign_macho_4k -v
+          python3 -m unittest tests.test_sign_macho tests.test_sign_macho_4k -v
           test -s firmware/selector/build/selector.bin
 
-      - name: Upload 4 KiB artifacts
+      - name: Upload 16 KiB artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sheng-4k-selector-and-signer
+          name: sheng-16k-selector-and-signer
           path: |
             firmware/selector/build/selector.bin
             out/selector-default.bin
             out/selector-menu-first.bin
             out/resolved-12g/unixnu.toml
+            out/resolved-12g/build.env
+            out/resolved-12g/board.override.toml
             out/resolved-16g/unixnu.toml
+            out/resolved-16g/build.env
+            out/resolved-16g/board.override.toml
+            tooling/linux/sign_macho.py
             tooling/linux/sign_macho_4k.py

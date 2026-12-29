@@ -61,8 +61,52 @@ class ResolveProfileTests(unittest.TestCase):
                 derive_wifi_mac_from_ecid(0x2233445566778899).hex(),
             )
             self.assertLess(res["macos"]["kernel_args_bytes"], 1000)
+            self.assertEqual(res["macos"]["page_size"], 16384)
+            self.assertEqual(res["macos"]["defconfig"], "sheng_macos_defconfig")
+            self.assertTrue(res["macos"]["xnu_arm64_16k_pages"])
+            self.assertFalse(res["macos"]["xnu_native_cs_hash_cache"])
+            self.assertEqual(res["storage"]["lba_bytes"], 4096)
             self.assertNotIn("data-reset=", res["macos"]["kernel_args_string"])
             self.assertNotIn("platform-sleep=1", res["macos"]["kernel_args"])
+
+    def test_page_size_override_and_dry_run_plumbing(self) -> None:
+        from tooling.linux.build_gpu_addon import build_gpu_and_audio
+        from tooling.linux.build_kernel import build_kernel
+
+        res_16k = resolve_profile()
+        res_4k = resolve_profile(overrides={"page_size": 4096})
+        self.assertEqual(res_4k["macos"]["page_size"], 4096)
+        self.assertEqual(res_4k["macos"]["defconfig"], "sheng_macos_4k_defconfig")
+        self.assertFalse(res_4k["macos"]["xnu_arm64_16k_pages"])
+        self.assertTrue(res_4k["macos"]["xnu_native_cs_hash_cache"])
+        with self.assertRaises(RepoError):
+            resolve_profile(overrides={"page_size": 8192})
+
+        k_dry = build_kernel(
+            unixnu_core=Path("/tmp/core"),
+            device_dir=Path("/tmp/dev"),
+            toolchain=Path("/tmp/tc"),
+            macos_sdk=Path("/tmp/sdk"),
+            uefi_dir=Path("/tmp/uefi"),
+            data_ramdisk=Path("/tmp/data.img"),
+            gpu_addon=Path("/tmp/gpu"),
+            trust_cache=Path("/tmp/tc.bin"),
+            resolved=res_16k,
+            dry_run=True,
+        )
+        self.assertEqual(k_dry["page_size"], "16384")
+        self.assertEqual(k_dry["defconfig"], "sheng_macos_defconfig")
+        self.assertEqual(k_dry["xnu_arm64_16k_pages"], "1")
+        self.assertEqual(k_dry["xnu_native_cs_hash_cache"], "0")
+
+        g_dry = build_gpu_and_audio(
+            unixnu_core=Path("/tmp/core"),
+            device_dir=Path("/tmp/dev"),
+            workdir=Path("/tmp/work"),
+            macos_sdk=Path("/tmp/sdk"),
+            dry_run=True,
+        )
+        self.assertEqual(g_dry["page_size"], "16384")
 
     def test_rejects_dangerous_or_invalid_configs(self) -> None:
         with self.assertRaises(RepoError):
@@ -95,8 +139,14 @@ class ResolveProfileTests(unittest.TestCase):
             self.assertLess(len(ut["entry"][0]["args"].encode("utf-8")), 1000)
             bo = load_toml(paths["board_override"])
             ov = bo["os_overrides"]["macos-27.3-26C5035r"]
+            self.assertEqual(ov["kernel"]["defconfig"], "sheng_macos_defconfig")
             self.assertEqual(ov["adt"]["root"]["string"]["serial-number"], "S6PTEST123")
             self.assertEqual(ov["adt"]["chosen"]["bytes"]["mac-address-wifi0"], derive_wifi_mac_from_ecid(0x123456789ABCDEF0).hex())
+            benv = paths["build_env"].read_text(encoding="utf-8")
+            self.assertIn('export UNIXNU_PAGE_SIZE="16384"', benv)
+            self.assertIn('export SHENG_DEFCONFIG="sheng_macos_defconfig"', benv)
+            self.assertIn('export XNU_ARM64_16K_PAGES="1"', benv)
+            self.assertIn('export XNU_NATIVE_CS_HASH_CACHE="0"', benv)
 
 
 if __name__ == "__main__":
