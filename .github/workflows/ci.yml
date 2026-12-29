@@ -22,8 +22,10 @@ jobs:
 
       - name: Install C host test & AArch64 cross toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::Retries=3 build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          fi
 
       - name: Privacy, SPDX, LF & shell syntax checks
         run: |
@@ -71,8 +73,12 @@ jobs:
 
       - name: Install C/C++ host test toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential git python3
+          if ! command -v clang >/dev/null 2>&1 || ! command -v clang++ >/dev/null 2>&1; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Acquire::Retries=3 build-essential clang git python3
+          fi
+          clang --version
+          clang++ --version
 
       - name: Fetch exact pinned upstream repositories from pins.toml
         run: |
@@ -205,7 +211,10 @@ jobs:
           EOF
           /tmp/test-thermal-mmio
 
-          echo "=== Upstream UniXNU-sheng host tests (with lid-cover-gate applied) ==="
+          echo "=== Upstream UniXNU-sheng host tests (with lid-cover-gate applied, Clang for macOS-authored host harnesses) ==="
+          mkdir -p /tmp/clang-shims
+          ln -sf "$(command -v clang)" /tmp/clang-shims/cc
+          ln -sf "$(command -v clang++)" /tmp/clang-shims/c++
           for script in \
             check-lid-clamshell-host.py \
             check-touch-lid-host.py \
@@ -217,13 +226,13 @@ jobs:
             check-thermal-level-host.py \
             check-wifi-awdl-host.py; do
             echo "--- Running $script ---"
-            python3 "_upstream_ci/UniXNU-sheng/scripts/$script"
+            PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 "_upstream_ci/UniXNU-sheng/scripts/$script"
           done
 
       - name: Run upstream lid-clamshell host test without optional cover gate
         run: |
           git -C _upstream_ci/UniXNU-sheng checkout -q -- package/LidClamshell.h package/KeyboardProbe.cpp package/tests/lid_clamshell_host.c
-          python3 _upstream_ci/UniXNU-sheng/scripts/check-lid-clamshell-host.py
+          PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 _upstream_ci/UniXNU-sheng/scripts/check-lid-clamshell-host.py
 
   build-4k:
     if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_4k)
@@ -235,8 +244,10 @@ jobs:
 
       - name: Install AArch64 cross toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::Retries=3 build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          fi
 
       - name: Resolve 4 KiB device profile (8 / 12 / 16 GiB)
         run: |
