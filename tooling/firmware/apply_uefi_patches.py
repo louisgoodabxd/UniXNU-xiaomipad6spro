@@ -10,6 +10,7 @@ onto fetched `UniXNU` and `uefi-sheng` checkouts:
   - `ShengBootFlag` (`0x7149` / `0x7148`) + RAM-payload-first `Config.c`
   - `DarwinBoot.c` exact-token `-v` / `vc-text=1` check, silent SEC/DXE, optional `initrd`, custom `logo_bmp` splash
   - Configurable right-side menu tags (`action` | `type` | `hidden`) in `Ui.c` & `UiOcLike.c`
+  - Darker selected-row accent in `Ui.c` (white title text stays readable on hardware)
   - Configurable RAM tier (`8`, `12`, `16` GiB) + optional `initrd` in `MemoryMapLib.c`
   - Removes `ShengBootGuardDxe` & `DxeImageVerificationLibConstructor` when configured
 """
@@ -145,6 +146,15 @@ TypeTag (
             _replace_once_idempotent(ui_oc, old_oc, new_oc, "UiOcLike.c TypeTag")
 
 
+def _patch_selected_row_contrast(unilib: Path) -> None:
+    _replace_once_idempotent(
+        unilib / "Ui.c",
+        "STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAccent      = PIXEL (0x2A, 0x5B, 0xD7);",
+        "STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAccent      = PIXEL (0x1B, 0x44, 0xA6);",
+        "Ui.c selected-row accent",
+    )
+
+
 def _patch_memory_map(uefi: Path, ram_gb: int, uefi_high_max_end: str) -> None:
     mm_c = uefi / "Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c"
     subs = [
@@ -224,6 +234,77 @@ def _patch_memory_map(uefi: Path, ram_gb: int, uefi_high_max_end: str) -> None:
             _replace_once_idempotent(mm_c, old, new, label)
 
 
+BOOTFLAG_PROTOTYPES = '''
+EFI_STATUS
+ShengBootFlagAction (
+  VOID
+  );
+
+EFI_STATUS
+ShengFastbootAction (
+  VOID
+  );
+'''
+
+
+def _patch_bootflag_actions(unilib: Path) -> None:
+    # FD-side writer (firmware/selector/ShengBootFlag.c) + INF source entry.
+    src = REPO_ROOT / "firmware/selector/ShengBootFlag.c"
+    write_text_lf(unilib / "ShengBootFlag.c", src.read_text(encoding="utf-8"))
+    _replace_once_idempotent(
+        unilib / "UniXNULib.inf",
+        "  Boot.c\n",
+        "  Boot.c\n  ShengBootFlag.c\n",
+        "UniXNULib.inf ShengBootFlag.c",
+    )
+    _replace_once_idempotent(
+        unilib / "Internal.h",
+        "  UniXNUActionTools\n} UNIXNU_ACTION;",
+        "  UniXNUActionTools,\n  UniXNUActionAndroid,   ///< SPMI boot flag: HyperOS once + persistent default\n  UniXNUActionFastboot   ///< SPMI restart reason: ABL fastboot\n} UNIXNU_ACTION;",
+        "Internal.h UNIXNU_ACTION android/fastboot",
+    )
+    _replace_once_idempotent(
+        unilib / "Config.c",
+        '    } else if (AsciiStrCmp (Action, "tools") == 0) {\n      Entry->Action = UniXNUActionTools;',
+        '    } else if (AsciiStrCmp (Action, "android") == 0) {\n      Entry->Action = UniXNUActionAndroid;\n    } else if (AsciiStrCmp (Action, "fastboot") == 0) {\n      Entry->Action = UniXNUActionFastboot;\n    } else if (AsciiStrCmp (Action, "tools") == 0) {\n      Entry->Action = UniXNUActionTools;',
+        "Config.c android/fastboot actions",
+    )
+    _replace_once_idempotent(
+        unilib / "Boot.c",
+        "#include <Protocol/UniXNULoader.h>\n",
+        "#include <Protocol/UniXNULoader.h>\n" + BOOTFLAG_PROTOTYPES,
+        "Boot.c ShengBootFlag prototypes",
+    )
+    _replace_once_idempotent(
+        unilib / "Boot.c",
+        "  IN UNIXNU_ENTRY  *Entry\n  )\n{\n  switch (Entry->Action) {",
+        "  IN UNIXNU_ENTRY  *Entry\n  )\n{\n  EFI_STATUS  Status;\n\n  switch (Entry->Action) {",
+        "Boot.c RunAction status",
+    )
+    _replace_once_idempotent(
+        unilib / "Boot.c",
+        "    default:\n      break;\n  }\n\n  return EFI_UNSUPPORTED;",
+        "    case UniXNUActionAndroid:\n"
+        '      UniXNULog ("action: android (HyperOS: once + persistent default)");\n'
+        "      Status = ShengBootFlagAction ();\n"
+        "      if (!EFI_ERROR (Status)) {\n"
+        "        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n"
+        "      }\n"
+        '      UniXNULog ("action: android: boot-flag write failed, staying in menu");\n'
+        "      return Status;\n"
+        "    case UniXNUActionFastboot:\n"
+        '      UniXNULog ("action: fastboot (ABL bootloader reason)");\n'
+        "      Status = ShengFastbootAction ();\n"
+        "      if (!EFI_ERROR (Status)) {\n"
+        "        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n"
+        "      }\n"
+        '      UniXNULog ("action: fastboot: restart-reason write failed, staying in menu");\n'
+        "      return Status;\n"
+        "    default:\n      break;\n  }\n\n  return EFI_UNSUPPORTED;",
+        "Boot.c RunAction android/fastboot",
+    )
+
+
 def apply_uefi_patches(unixnu_core: Path, uefi_sheng: Path, resolved: dict) -> None:
     fw = resolved["firmware"]
     bm = resolved["bootmenu"]
@@ -234,6 +315,7 @@ def apply_uefi_patches(unixnu_core: Path, uefi_sheng: Path, resolved: dict) -> N
     # 1. Stage BootFlag C99 header (derived cleanly from firmware/selector/bootflag.h) + DarwinBoot token check
     bootflag_h_src = (REPO_ROOT / "firmware/selector/bootflag.h").read_text(encoding="utf-8")
     write_text_lf(unilib / "ShengBootFlag.h", bootflag_h_src)
+    _patch_bootflag_actions(unilib)
 
     if darwinboot_c.is_file():
         db = darwinboot_c.read_text(encoding="utf-8")
@@ -313,6 +395,7 @@ def apply_uefi_patches(unixnu_core: Path, uefi_sheng: Path, resolved: dict) -> N
         _patch_memory_map(uefi_sheng, resolved["hardware"]["ram_gb"], ram["uefi_high_ram_max_end"])
     if unilib.is_dir():
         _patch_typetag(unilib, bm["tag_style"])
+        _patch_selected_row_contrast(unilib)
 
 
 def main(argv: list[str] | None = None) -> int:
