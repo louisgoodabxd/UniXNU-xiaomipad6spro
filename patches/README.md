@@ -12,6 +12,7 @@ All repository deltas against the pinned upstream checkouts (`pins.toml`) are ma
 | `02-make-sheng-adt-16g-guard.patch` | `scripts/make-sheng-adt.py` | Raises `--owned-memory-size` cap from 8 GiB (`0x200000000`) to 16 GiB (`0x400000000`), matching `UniXNU/scripts/unixnu/devicetree.py` and `DarwinBoot/WindowSize.h`. |
 | `03-sparse-delta-alias-guard.patch` | `scripts/make-sparse-delta.py`, `scripts/check-sparse-delta.py` | Rejects aliased input/output files (`samefile`) before opening output for write, plus 6 unit tests. |
 | `04-thermal-reject-invalid-mmio.patch` | `package/ThermalProbe.h` | Rejects `0xffffffff` bus-error TSENS MMIO words and out-of-range temperatures outside `[-40, 150] °C` in `thermal_pick()`. |
+| `05-keyboard-cover-lp64-withnumber.patch` | `package/KeyboardCover.cpp` | Uses `static_cast<uint64_t>(0)` instead of `0ULL` in `OSNumber::withNumber()` so Linux x86_64 LP64 Clang host tests compile unambiguously. |
 
 ### Retired Board Patches (Absorbed / Superseded Upstream)
 

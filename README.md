@@ -139,7 +139,7 @@ We document every remaining subsystem openly and technically — no hand-waving:
 │   ├── drivers/            # Open-source ShengUfsBlockIoDxe & ShengCoverKeyboardDxe (+ C99 ASan/UBSan tests)
 │   └── selector/           # Pre-UEFI bare-metal AArch64 selector (PIANO-UEFI-SEL1 + bootflag.h + C99 tests)
 ├── patches/
-│   ├── board/              # Clean rebased patches 01..04 over pinned UniXNU-sheng (989cd27e)
+│   ├── board/              # Clean rebased patches 01..05 over pinned UniXNU-sheng (989cd27e)
 │   ├── xnu/                # XNU kernel patch (sheng-deny-exec)
 │   ├── optional/           # Opt-in lid-cover-gate & NativeMetal AIR cache fsync gate (+ archived awdl-probe/camera)
 │   └── legacy/             # Archived deprecated metal2vulkan/Turnip patches (`--gpu-backend m2v`)

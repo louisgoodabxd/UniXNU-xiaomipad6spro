@@ -1,0 +1,15 @@
+diff --git a/package/KeyboardCover.cpp b/package/KeyboardCover.cpp
+index 4d3d73b..8b8b21c 100644
+--- a/package/KeyboardCover.cpp
++++ b/package/KeyboardCover.cpp
+@@ -178,8 +178,8 @@ public:
+     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
+     OSString *newTransportString() const override {return OSString::withCString("FIFO");}
+     OSString *newProductString() const override {return OSString::withCString("Apple Internal Keyboard / Trackpad");}
+-    OSNumber *newVendorIDNumber() const override {return OSNumber::withNumber(0ULL, 32);}
+-    OSNumber *newProductIDNumber() const override {return OSNumber::withNumber(0ULL, 32);}
++    OSNumber *newVendorIDNumber() const override {return OSNumber::withNumber(static_cast<uint64_t>(0), 32);}
++    OSNumber *newProductIDNumber() const override {return OSNumber::withNumber(static_cast<uint64_t>(0), 32);}
+     IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override {
+         if (!out) return kIOReturnBadArgument;
+         *out = IOBufferMemoryDescriptor::withBytes(kTrackpadDescriptor, sizeof kTrackpadDescriptor, kIODirectionNone);

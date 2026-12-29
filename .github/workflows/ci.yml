@@ -215,6 +215,7 @@ jobs:
           mkdir -p /tmp/clang-shims
           ln -sf "$(command -v clang)" /tmp/clang-shims/cc
           ln -sf "$(command -v clang++)" /tmp/clang-shims/c++
+          failed=""
           for script in \
             check-lid-clamshell-host.py \
             check-touch-lid-host.py \
@@ -226,8 +227,15 @@ jobs:
             check-thermal-level-host.py \
             check-wifi-awdl-host.py; do
             echo "--- Running $script ---"
-            PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 "_upstream_ci/UniXNU-sheng/scripts/$script"
+            if ! PATH="/tmp/clang-shims:$PATH" CC=clang CXX=clang++ python3 "_upstream_ci/UniXNU-sheng/scripts/$script"; then
+              echo "FAILED: $script"
+              failed="$failed $script"
+            fi
           done
+          if [ -n "$failed" ]; then
+            echo "Upstream host test failures:$failed" >&2
+            exit 1
+          fi
 
       - name: Run upstream lid-clamshell host test without optional cover gate
         run: |
